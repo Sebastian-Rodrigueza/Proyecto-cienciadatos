@@ -7,7 +7,8 @@ gradient boosting):
   2. algoritmo: validación cruzada espacial sobre el periodo de validación, con la mejor configuración de cada uno;
      gana el mayor NSE mediano espacial y, si otro queda a menos de MARGEN, el más simple
   3. prueba, una sola vez: se reentrena con entrenamiento + validación y se predice el periodo de prueba en las
-     cuencas vistas (P4) y en las no vistas (P6, con varias semillas de folds)
+     cuencas vistas (P1) y en las no vistas (P2, con varias semillas de folds y, como cota inferior, con folds de
+     sistemas de ríos completos)
 
 Uso (desde la raíz del repositorio, tarda alrededor de una hora): python codigo/modelado.py
 Cada paso guarda su resultado en salidas/modelos/ y no se repite si ya existe; la búsqueda se guarda configuración
@@ -34,7 +35,7 @@ SALIDA = BASE / "salidas/modelos"
 FOLDS = BASE / "salidas/particion/folds_espaciales.csv"
 N_BUSQUEDA = 2000                # días de entrenamiento por cuenca en la búsqueda y en la selección
 MARGEN = 0.02                    # diferencia de NSE mediano por debajo de la cual se prefiere el algoritmo más simple
-N_SEMILLAS_P6 = 3                # semillas de folds para el KPI espacial del modelo escogido
+N_SEMILLAS_P2 = 3                # semillas de folds para la evaluación espacial (P2) del modelo escogido
 SEMILLA = 0
 ARBOLES_FINAL = 300              # el número de árboles no se ajusta: más árboles solo bajan la varianza
 
@@ -84,15 +85,24 @@ def preparar():
     return est, X, col_num, col_cat
 
 
-def folds_p6(est):
+def folds_p2(est):
     """Folds del ítem 9 y, para repetir la evaluación espacial, los de las semillas siguientes mejor equilibradas."""
     f = pd.read_csv(FOLDS, dtype={"gauge_id": str}).set_index("gauge_id")
     region = est.region.loc[f.index]
     sem = val.escoger_semilla(f.grupo, region, est.loc[f.index, ["aridez", "log_area", "mean_ele", "forest_perc"]])
-    semillas = [int(s) for s in sem.index[:N_SEMILLAS_P6]]
+    semillas = [int(s) for s in sem.index[:N_SEMILLAS_P2]]
     folds = {s: val.folds_espaciales(f.grupo, region, semilla=s) for s in semillas}
     assert (folds[semillas[0]] == f.fold).all(), "la primera semilla debe reproducir los folds del ítem 9"
     return folds, f.fold
+
+
+def folds_sistemas(est, semilla):
+    """Folds de sistemas de ríos completos (sección 3e del ítem 9): toda cuenca conectada va al mismo fold.
+    Devuelve los folds y el grupo (sistema) de cada cuenca."""
+    ids = list(est.index)
+    pares = val.pares_anidados(val.poligonos(ids))
+    sistema = val.grupos_conectados(ids, pares[pares.frac_dentro > .5])
+    return val.folds_espaciales(sistema, est.region.loc[ids], semilla=semilla), sistema
 
 
 # ---------------------------------------------------------------- paso 1: hiperparámetros
@@ -191,6 +201,23 @@ def paso3_espacial(X, col_num, col_cat, mej, elegido, folds):
         pd.concat(trozos).to_csv(ruta, index=False)
 
 
+def paso3_sistemas(X, col_num, col_cat, mej, elegido, fold):
+    """Cota inferior de P2: el modelo escogido con folds de sistemas de ríos completos."""
+    ruta = SALIDA / "prediccion_prueba_espacial_sistemas.csv.gz"
+    if ruta.exists():
+        return
+    cols, n_b = col_num + col_cat, int(X.busqueda.sum())
+    trozos = []
+    for f in sorted(fold.unique()):
+        fuera = fold.index[fold == f]
+        tr = X[(X.particion != "prueba") & ~X.gauge_id.isin(fuera)]
+        te = X[(X.particion == "prueba") & X.gauge_id.isin(fuera)]
+        m = tuberia(configurar(elegido, mej[elegido], final=True, n_busqueda=n_b), col_num, col_cat).fit(tr[cols], tr.q)
+        trozos.append(te[["gauge_id", "Fecha", "q"]].assign(fold=f, **{elegido: m.predict(te[cols]).astype("float32")}))
+        print(f"  [3] sistemas completos fold {f}: {len(fuera)} cuencas fuera", flush=True)
+    pd.concat(trozos).to_csv(ruta, index=False)
+
+
 # ---------------------------------------------------------------- evaluación (la usa notebooks/modelado.ipynb)
 def leer_predicciones(nombre):
     return pd.read_csv(SALIDA / nombre, dtype={"gauge_id": str}, parse_dates=["Fecha"])
@@ -207,20 +234,22 @@ def umbral_creciente(X, cuantil=0.95):
 
 
 def crecientes(pred, col, umbral):
-    """Recall y precisión por cuenca en los días de creciente (caudal sobre el umbral de la cuenca)."""
+    """KPI 2 por cuenca: alertas (días con caudal estimado sobre el umbral) contra crecientes observadas."""
     d = pred.join(umbral, on="gauge_id")
     obs, est = d.q > d.umbral, d[col] > d.umbral
-    g = pd.DataFrame({"gauge_id": d.gauge_id, "vp": obs & est, "obs": obs, "est": est}).groupby("gauge_id").sum()
+    g = pd.DataFrame({"gauge_id": d.gauge_id, "vp": obs & est, "fp": ~obs & est, "obs": obs, "est": est}).groupby("gauge_id").sum()
     return pd.DataFrame({"recall": g.vp / g.obs.replace(0, np.nan), "precision": g.vp / g.est.replace(0, np.nan),
-                         "dias_creciente": g.obs})
+                         "vp": g.vp, "fp": g.fp, "dias_creciente": g.obs})
 
 
-def error_volumen_mensual(pred, col, min_dias=25):
-    """Mediana por cuenca de |volumen mensual estimado / observado − 1|, en meses con al menos `min_dias` días."""
+def evm(pred, col, min_dias=25):
+    """KPI 1 por cuenca: EVM = Σ|V est − V obs| / Σ V obs sobre los meses con al menos `min_dias` días con dato.
+    El área de la cuenca es fija, así que el cociente es el mismo con caudal específico que con volumen."""
     d = pred.assign(mes=pred.Fecha.dt.to_period("M"))
     m = d.groupby(["gauge_id", "mes"]).agg(obs=("q", "sum"), est=(col, "sum"), n=("q", "size"))
-    m = m[(m.n >= min_dias) & (m.obs > 0)]
-    return (m.est / m.obs - 1).abs().groupby("gauge_id").median().rename("error_volumen")
+    m = m[m.n >= min_dias].assign(dif=lambda t: (t.est - t.obs).abs())
+    g = m.groupby("gauge_id")[["dif", "obs"]].sum()
+    return (g.dif / g.obs.where(g.obs > 0)).rename("EVM")
 
 
 def main():
@@ -228,7 +257,7 @@ def main():
     t0 = time.time()
     est, X, col_num, col_cat = preparar()
     print(f"{len(X):,} filas; búsqueda con {int(X.busqueda.sum()):,} filas de entrenamiento", flush=True)
-    folds, fold_item9 = folds_p6(est)
+    folds, fold_item9 = folds_p2(est)
 
     print("Paso 1: hiperparámetros (entrenamiento -> validación)", flush=True)
     mej = mejores(paso1(X, col_num, col_cat))
@@ -236,11 +265,12 @@ def main():
     elegido, nse = elegir(paso2(X, col_num, col_cat, fold_item9, mej))
     with open(SALIDA / "eleccion.json", "w") as fh:
         json.dump({"elegido": elegido, "nse_espacial_validacion": nse.round(4).to_dict(), "margen": MARGEN,
-                   "parametros": mej, "semillas_p6": list(folds)}, fh, ensure_ascii=False, indent=2)
+                   "parametros": mej, "semillas_p2": list(folds)}, fh, ensure_ascii=False, indent=2)
     print(f"  Escogido: {elegido}  ({nse.round(3).to_dict()})", flush=True)
     print("Paso 3: prueba (entrenamiento + validación -> prueba)", flush=True)
     paso3_temporal(X, col_num, col_cat, mej, elegido)
     paso3_espacial(X, col_num, col_cat, mej, elegido, folds)
+    paso3_sistemas(X, col_num, col_cat, mej, elegido, folds_sistemas(est, next(iter(folds)))[0])
     print(f"Listo en {(time.time() - t0) / 60:.0f} min. Resultados en {SALIDA.relative_to(BASE)}", flush=True)
 
 
