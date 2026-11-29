@@ -21,9 +21,9 @@ Se sigue el protocolo definido en `validacion_particion.ipynb` (ítem 9), sin ca
 |---|---|---|
 | 1. Hiperparámetros | entrenamiento (hasta 2.000 días por cuenca) → validación | NSE mediano por cuenca |
 | 2. Algoritmo | validación cruzada espacial (5 folds) sobre el periodo de validación | NSE mediano espacial; a menos de 0,02 del mejor, el más simple |
-| 3. Prueba, una vez | entrenamiento + validación → prueba | KPIs P4–P9 del primer reporte |
+| 3. Prueba, una vez | entrenamiento + validación → prueba | P1, P2 y P3 y KPIs 1 y 2 del documento de la fase 1 (v2) |
 
-**Algoritmos.** Regresión lineal con regularización (Ridge), Random Forest y gradient boosting (`HistGradientBoostingRegressor`), todos dentro de un `Pipeline` con el preprocesamiento de la Práctica 6. El LSTM del primer reporte **no se entrena**: no se vio en clase y no hay aprobación de los docentes; queda como oportunidad de mejora.
+**Algoritmos.** Regresión lineal con regularización (Ridge), Random Forest y gradient boosting (`HistGradientBoostingRegressor`), todos dentro de un `Pipeline` con el preprocesamiento de la Práctica 6. El **LSTM regional** (`codigo/lstm.py`) se entrena con el mismo protocolo: ventanas de 365 días de lluvia, temperaturas, ETP y estacionalidad más los atributos de la cuenca, sin caudal observado; 4 configuraciones (64 o 128 unidades, dropout de 0,2 o 0,4), 10 épocas de 60.000 secuencias y la pérdida NSE* por cuenca. Es una técnica que no se vio en clase (hay que informarlo a los docentes) y tomó unas 12 horas en CPU, así que se probó con pocas configuraciones.
 
 **Reproducir.** `python codigo/modelado.py` entrena todo y guarda en `salidas/modelos/` (alrededor de una hora); este notebook solo lee esos resultados.
 
@@ -31,7 +31,7 @@ Se sigue el protocolo definido en `validacion_particion.ipynb` (ítem 9), sin ca
 |---|---|
 | 1 | Búsqueda de hiperparámetros |
 | 2 | Selección del algoritmo |
-| 3 | Evaluación en prueba: KPIs P4 a P9 |
+| 3 | Evaluación en prueba: P1, P2, P3 y KPIs 1 y 2 |
 | 4 | Evaluación cualitativa |
 | 5 | Oportunidades de mejora |
 | 6 | Lo que pide el ítem 10 |"""),
@@ -70,10 +70,27 @@ pt = mo.leer_predicciones("prediccion_prueba_temporal.csv.gz")
 pe = {s: mo.leer_predicciones(f"prediccion_prueba_espacial_s{s}.csv.gz") for s in eleccion["semillas_p6"]}
 S0 = eleccion["semillas_p6"][0]
 
+# LSTM (codigo/lstm.py): cuarto algoritmo, con las mismas filas de prueba y de selección
+LSTM_ARCHIVOS = ["lstm_prediccion_prueba_temporal.csv.gz", f"lstm_prediccion_prueba_espacial_s{S0}.csv.gz",
+                 "lstm_seleccion_espacial.csv", "lstm_busqueda.csv"]
+LSTM_OK = all((OUT / f).exists() for f in LSTM_ARCHIVOS)
+if LSTM_OK:
+    leer_l = lambda f: pd.read_csv(OUT / f, dtype={"gauge_id": str}, parse_dates=["Fecha"])
+    n0 = len(pt)
+    pt = pt.merge(leer_l(LSTM_ARCHIVOS[0])[["gauge_id", "Fecha", "LSTM"]], on=["gauge_id", "Fecha"], how="left")
+    pe[S0] = pe[S0].merge(leer_l(LSTM_ARCHIVOS[1])[["gauge_id", "Fecha", "LSTM"]], on=["gauge_id", "Fecha"], how="left")
+    assert len(pt) == n0 and pt.LSTM.notna().all() and pe[S0].LSTM.notna().all(), "el LSTM debe cubrir las mismas filas"
+    lb = pd.read_csv(OUT / "lstm_busqueda.csv")
+    busq = pd.concat([busq, pd.DataFrame({
+        "algoritmo": "LSTM", "parametros": [json.dumps({"unidades": int(r.unidades), "dropout": float(r.dropout)}) for r in lb.itertuples()],
+        "NSE_mediano": lb.NSE_mediano, "KGE_mediano": lb.KGE_mediano, "cuencas_NSE_positivo": np.nan, "segundos": lb.minutos * 60})], ignore_index=True)
+    sel = pd.concat([sel, pd.read_csv(OUT / "lstm_seleccion_espacial.csv", dtype={"gauge_id": str}).assign(algoritmo="LSTM")], ignore_index=True)
+    ALG = ALG + ["LSTM"]; COLOR_A["LSTM"] = "#d62728"
+
 est, X, col_num, col_cat = mo.preparar()
 region = est.region
 folds = pd.read_csv(RAIZ / "salidas/particion/folds_espaciales.csv", dtype={"gauge_id": str}).set_index("gauge_id")
-print(f"Algoritmo escogido: {ELEGIDO}   predicciones de prueba: {len(pt):,} días de {pt.gauge_id.nunique()} cuencas")"""),
+print(f"Algoritmo escogido: {ELEGIDO}   predicciones de prueba: {len(pt):,} días de {pt.gauge_id.nunique()} cuencas   algoritmos: {ALG}")"""),
 
     ("md", r"""## 1. Búsqueda de hiperparámetros
 Cada configuración se entrena con hasta 2.000 días por cuenca del periodo de entrenamiento (unas 495.000 filas) y se califica con la mediana del NSE por cuenca en validación. El Random Forest usa 100 árboles en la búsqueda; el número de árboles no se ajusta porque más árboles solo reducen la varianza."""),
@@ -116,17 +133,19 @@ fig, ax = plt.subplots(figsize=(7, 3))
 sns.boxplot(data=sel, x="algoritmo", y="NSE", order=ALG, hue="algoritmo", palette=COLOR_A, showfliers=False, legend=False, ax=ax)
 ax.axhline(0, color="#555", lw=.6); ax.set(ylim=(-1, 1), ylabel="NSE por cuenca", xlabel="", title="Cuencas no vistas, periodo de validación")
 fig.tight_layout(); fig.savefig(OUT / "fig_seleccion.png", dpi=200); plt.show()"""),
-    ("md", r"""**Lectura.** En cuencas no vistas Random Forest queda en 0,291 y gradient boosting en 0,289: una diferencia de 0,002, muy por debajo del margen de 0,02 fijado de antemano. Por la regla de desempate gana el más simple, **gradient boosting**, que además entrena unas 3,5 veces más rápido (118 s contra 410 s con todos los datos de entrenamiento + validación). No es una victoria clara: Random Forest tiene 6 cuencas más con NSE espacial positivo (187 contra 181) y es mejor en el Pacífico (0,31 contra 0,23). Los tres algoritmos pierden entre 0,04 y 0,15 de NSE al pasar de cuencas vistas a cuencas no vistas, así que buena parte del error en cuencas nuevas es de transferencia y no de ajuste. Por región, el Orinoco es la más fácil (0,59) y el Caribe la más difícil: ahí gradient boosting (0,05) queda por debajo de Ridge (0,14), igual que en el Amazonas (0,22 contra 0,26), aunque este último tiene solo 11 cuencas."""),
+    ("md", r"""**Lectura.** En cuencas no vistas Random Forest queda en 0,291 y gradient boosting en 0,289: una diferencia de 0,002, muy por debajo del margen de 0,02 fijado de antemano. Por la regla de desempate gana el más simple, **gradient boosting**, que además entrena unas 3,5 veces más rápido (118 s contra 410 s con todos los datos de entrenamiento + validación). No es una victoria clara: Random Forest tiene 6 cuencas más con NSE espacial positivo (187 contra 181) y es mejor en el Pacífico (0,31 contra 0,23). Los tres algoritmos pierden entre 0,04 y 0,15 de NSE al pasar de cuencas vistas a cuencas no vistas, así que buena parte del error en cuencas nuevas es de transferencia y no de ajuste. Por región, el Orinoco es la más fácil (0,59) y el Caribe la más difícil: ahí gradient boosting (0,05) queda por debajo de Ridge (0,14), igual que en el Amazonas (0,22 contra 0,26), aunque este último tiene solo 11 cuencas.
+
+El **LSTM** queda en 0,236 en la misma validación espacial, 0,05 por debajo de los dos algoritmos de árboles; como la regla pide al menos 0,02 de ventaja para preferir un modelo más complejo, no desplaza a Gradient boosting. Su mejor configuración fue de 128 unidades y dropout de 0,2 (NSE de validación 0,432)."""),
 
     ("md", r"""## 3. Evaluación en prueba (una sola vez)
-Con la elección congelada, cada algoritmo se reentrena con entrenamiento + validación y se predice el periodo de prueba. Se reportan los tres para las comparaciones P5 y P7; la elección no cambia.
+Con la elección congelada, cada algoritmo se reentrena con entrenamiento + validación y se predice el periodo de prueba. Se reportan los tres para la comparación P3; la elección no cambia.
 
-### 3a. Cuencas con estación (P4: NSE y KGE medianos ≥ 0,70)"""),
+### 3a. Cuencas con estación (P1: NSE y KGE medianos ≥ 0,70)"""),
     ("code", r"""mt = mo.metricas(pt, ALG)
 tab = pd.concat({a: val.resumir(mt.loc[a], region) for a in ALG}, axis=1).loc[ORDEN + ["Nacional"]]
 display(tab.round(3))
 mt.reset_index().to_csv(OUT / "metricas_prueba_temporal.csv", index=False)"""),
-    ("md", "### 3b. Cuencas sin estación (P6: NSE mediano ≥ 0,50)\nValidación cruzada espacial sobre el periodo de prueba, con los folds del ítem 9 y con las dos semillas siguientes mejor equilibradas (solo el modelo escogido)."),
+    ("md", "### 3b. Cuencas sin estación (P2: NSE mediano ≥ 0,50)\nValidación cruzada espacial sobre el periodo de prueba, con los folds del ítem 9 y con las dos semillas siguientes mejor equilibradas (solo el modelo escogido)."),
     ("code", r"""me = mo.metricas(pe[S0], ALG)
 tab_e = pd.concat({a: val.resumir(me.loc[a], region) for a in ALG}, axis=1).loc[ORDEN + ["Nacional"]]
 display(tab_e.round(3))
@@ -137,71 +156,74 @@ print(f"{ELEGIDO}: NSE mediano espacial {me.loc[ELEGIDO].NSE.median():.3f} en la
       f"{me.loc[ELEGIDO].NSE.loc[sin_vecinas].median():.3f} en las {len(sin_vecinas)} sin cuencas de entrenamiento aguas arriba; "
       f"rango entre semillas {sem.min():.3f}–{sem.max():.3f}")
 me.reset_index().to_csv(OUT / "metricas_prueba_espacial.csv", index=False)"""),
-    ("md", r"""### 3c. ¿Mejora a la regresión lineal? (P5: ≥ 70 % de las cuencas mejoran y mejora mediana ≥ 0,10; prueba t pareada p < 0,05)
-El NSE no tiene cota inferior: en una cuenca con caudal casi constante, cualquier error da valores de −30 o −200. Esos pocos valores inflan la varianza y dominan las pruebas paramétricas. Por eso, además de la prueba t planeada, se reporta la misma prueba sobre el NSE acotado $\mathrm{NSE}/(2-\mathrm{NSE})$ (Mathevet et al., 2006), que conserva el orden entre modelos pero queda en $(-1, 1]$, y la de Wilcoxon, que no supone normalidad."""),
-    ("code", r"""acotar = lambda s: s / (2 - s)
+    ("md", r"""### 3c. ¿Mejora a los modelos de referencia? (P3: el intervalo del 95 % excluye 0 y la mejora mediana es ≥ 0,10)
+P3 del documento compara el LSTM con la regresión lineal y el Random Forest. Se calcula para el LSTM contra la regresión lineal y el Random Forest, y para el modelo escogido contra los demás: para cada cuenca se calcula la diferencia de NSE con otro algoritmo evaluado en los mismos días, y se remuestrean esas diferencias con **bootstrap pareado** (10.000 repeticiones; las cuencas anidadas se sortean juntas). Esta prueba no supone normalidad ni se rompe con los pocos NSE de −200 de las cuencas con caudal muy bajo y poco variable en la prueba, que sí dominaban una prueba t."""),
+    ("code", r"""grupo = folds.grupo
 print("Cuencas con NSE < −10 en prueba:", {a: list(mt.loc[a].NSE[mt.loc[a].NSE < -10].round(1).items()) for a in ALG})
-filas_p5 = []
-for otro in [a for a in ALG if a != ELEGIDO]:
-    d = (mt.loc[ELEGIDO].NSE - mt.loc[otro].NSE).dropna()
-    e, o = mt.loc[ELEGIDO].NSE.loc[d.index], mt.loc[otro].NSE.loc[d.index]
-    filas_p5.append({"comparación": f"{ELEGIDO} − {otro}", "cuencas": len(d), "% de cuencas que mejoran": 100 * (d > 0).mean(),
-                     "mejora mediana de NSE": d.median(), "t pareada (p)": stats.ttest_rel(e, o).pvalue,
-                     "t pareada, NSE acotado (p)": stats.ttest_rel(acotar(e), acotar(o)).pvalue, "Wilcoxon (p)": stats.wilcoxon(d).pvalue})
-display(pd.DataFrame(filas_p5).set_index("comparación").round(4))"""),
-    ("md", "### 3d. ¿El desempeño es igual en todas las regiones? (P7: ANOVA, p < 0,05 indica diferencias)\nMismo problema que en P5: el ANOVA se calcula sobre el NSE y sobre el NSE acotado; Kruskal-Wallis compara rangos."),
-    ("code", r"""grupos = [mt.loc[ELEGIDO].NSE.loc[region[region == r].index].dropna() for r in ORDEN]
-an, an_a, kw = stats.f_oneway(*grupos), stats.f_oneway(*[acotar(g) for g in grupos]), stats.kruskal(*grupos)
-print(f"ANOVA F = {an.statistic:.2f}, p = {an.pvalue:.4f}   ANOVA con NSE acotado F = {an_a.statistic:.2f}, p = {an_a.pvalue:.4f}   "
-      f"Kruskal-Wallis H = {kw.statistic:.2f}, p = {kw.pvalue:.4f}")
-display(pd.DataFrame({"cuencas": [len(g) for g in grupos], "NSE mediano": [g.median() for g in grupos],
-                      "p25": [g.quantile(.25) for g in grupos], "p75": [g.quantile(.75) for g in grupos]}, index=ORDEN).round(3))"""),
-    ("md", r"""### 3e. Crecientes (P9: recall ≥ 0,70 y precisión ≥ 0,50) y volumen mensual
-Un día es de creciente si el caudal supera el percentil 95 del periodo de entrenamiento de su cuenca. Recall: de los días de creciente observados, qué parte el modelo también pone sobre el umbral. Precisión: de los días que el modelo pone sobre el umbral, qué parte fue creciente. El error de volumen mensual es $|\sum \hat q / \sum q - 1|$ por mes (meses con al menos 25 días), resumido con la mediana de cada cuenca."""),
+filas_p3 = []
+for etiqueta, m_ in (("P1: cuencas vistas", mt), ("P2: cuencas no vistas", me)):
+    for otro in [a for a in ALG if a != ELEGIDO]:
+        filas_p3.append(val.bootstrap_pareado(m_.loc[ELEGIDO].NSE, m_.loc[otro].NSE, grupo).rename((etiqueta, f"{ELEGIDO} − {otro}")))
+if LSTM_OK:                                  # P3 tal como la plantea el documento: el LSTM frente a la lineal y al Random Forest
+    for etiqueta, m_ in (("P1: cuencas vistas", mt), ("P2: cuencas no vistas", me)):
+        for otro in ("Ridge", "Random Forest"):
+            filas_p3.append(val.bootstrap_pareado(m_.loc["LSTM"].NSE, m_.loc[otro].NSE, grupo).rename((etiqueta, f"LSTM − {otro}")))
+p3 = pd.DataFrame(filas_p3)
+p3.index.names = ["evaluación", "comparación"]
+display(p3.round(3))
+p3.to_csv(OUT / "p3_bootstrap_pareado.csv")"""),
+    ("md", "### 3d. Desempeño por región, con intervalo del 95 % (P1 y P2)\nMediana del NSE por región y nacional; el intervalo se obtiene remuestreando cuencas (las anidadas juntas). Con pocas cuencas, como en el Amazonas (11) y el Pacífico (20), el intervalo es amplio y la mediana regional es frágil."),
+    ("code", r"""ic_t = val.resumir_ic(mt.loc[ELEGIDO], region, grupo).loc[ORDEN + ["Nacional"]]
+ic_e = val.resumir_ic(me.loc[ELEGIDO], region, grupo).loc[ORDEN + ["Nacional"]]
+display(pd.concat({"P1: cuencas vistas": ic_t, "P2: cuencas no vistas": ic_e}, axis=1).round(3))
+pd.concat({"P1": ic_t, "P2": ic_e}, axis=1).to_csv(OUT / "nse_por_region_ic.csv")"""),
+    ("md", r"""### 3e. KPI 2: crecientes (recall ≥ 0,70 y precisión ≥ 0,50) y KPI 1: volumen mensual
+Un día es de creciente si el caudal supera el percentil 95 del periodo de entrenamiento de su cuenca. Recall: de los días de creciente observados, qué parte el modelo también pone sobre el umbral. Precisión: de los días que el modelo pone sobre el umbral, qué parte fue creciente. El error de volumen mensual (KPI 1) es, como en el documento, $EVM = \sum|V_{est} - V_{obs}| / \sum V_{obs}$ por cuenca, sumando los meses con al menos 25 días con dato; con el caudal específico el cociente es el mismo que con el volumen. El KPI cuenta el porcentaje de cuencas con $EVM \le 15\,\%$."""),
     ("code", r"""umbral = mo.umbral_creciente(X)
 filas_c = []
 for a in ALG:
-    c = mo.crecientes(pt, a, umbral); v = mo.error_volumen_mensual(pt, a)
+    c = mo.crecientes(pt, a, umbral); v = mo.evm_documento(pt, a)
     filas_c.append({"algoritmo": a, "recall mediano": c.recall.median(), "precisión mediana": c.precision.median(),
                     "cuencas con recall ≥ 0,70": int((c.recall >= .7).sum()), "error de volumen mensual mediano": v.median(),
                     "% de cuencas con error de volumen ≤ 15 %": 100 * (v <= .15).mean()})
 display(pd.DataFrame(filas_c).set_index("algoritmo").round(3))
+evm_no_vistas = {a: mo.evm_documento(pe[S0], a) for a in ALG}
+display(pd.DataFrame({"% de cuencas no vistas con EVM ≤ 15 % (KPI 1, meta ≥ 70 %)": {a: 100 * (v <= .15).mean() for a, v in evm_no_vistas.items()},
+                      "EVM mediano, cuencas no vistas": {a: v.median() for a, v in evm_no_vistas.items()}}).round(3))
 print(f"Días de creciente en prueba: {int(mo.crecientes(pt, ELEGIDO, umbral).dias_creciente.sum()):,}")"""),
-    ("md", r"""### 3f. ¿La calidad de la lluvia limita el desempeño? (P8)
-P8 preguntaba por las cuencas con coeficiente de escorrentía mayor que 1 (más caudal que lluvia), un síntoma de lluvia satelital subestimada. Esas 55 cuencas se descartaron en la limpieza, así que la prueba de Welch planeada no se puede hacer. Se mide lo más cercano: la correlación entre el NSE de cada cuenca y su coeficiente de escorrentía."""),
-    ("code", r"""firmas = pd.read_csv(RAIZ / "Camels col/09_CAMELS_COL_Hydrological_signatures.csv").set_index("gauge_id")
-firmas.index = firmas.index.astype(str)
-rr = firmas.runoff_ratio.loc[mt.loc[ELEGIDO].index]
-rho = stats.spearmanr(rr, mt.loc[ELEGIDO].NSE)
-alto = rr > rr.quantile(.75)
-w = stats.ttest_ind(mt.loc[ELEGIDO].NSE[alto], mt.loc[ELEGIDO].NSE[~alto], equal_var=False)
-print(f"Spearman ρ(NSE, coeficiente de escorrentía) = {rho.statistic:.3f} (p = {rho.pvalue:.4f})")
-print(f"NSE mediano con coeficiente en el cuartil superior: {mt.loc[ELEGIDO].NSE[alto].median():.3f}; resto: {mt.loc[ELEGIDO].NSE[~alto].median():.3f}; Welch p = {w.pvalue:.4f}")"""),
-    ("md", "### 3g. Resumen de KPIs"),
+    ("md", "### 3f. Resumen de KPIs"),
     ("code", r"""c_el = mo.crecientes(pt, ELEGIDO, umbral)
-d_lin = (mt.loc[ELEGIDO].NSE - mt.loc["Ridge"].NSE).dropna()
+v_el = mo.evm_documento(pt, ELEGIDO)
+r_ridge, r_rf = (p3.loc[("P1: cuencas vistas", f"{ELEGIDO} − {o}")] for o in ("Ridge", "Random Forest"))
+q_ridge, q_rf = (p3.loc[("P2: cuencas no vistas", f"{ELEGIDO} − {o}")] for o in ("Ridge", "Random Forest"))
 kpi = pd.DataFrame([
-    ("P4: NSE mediano, cuencas con estación", "≥ 0,70", mt.loc[ELEGIDO].NSE.median(), mt.loc[ELEGIDO].NSE.median() >= .7),
-    ("P4: KGE mediano, cuencas con estación", "≥ 0,70", mt.loc[ELEGIDO].KGE.median(), mt.loc[ELEGIDO].KGE.median() >= .7),
-    ("P6: NSE mediano, cuencas sin estación", "≥ 0,50", me.loc[ELEGIDO].NSE.median(), me.loc[ELEGIDO].NSE.median() >= .5),
-    ("P5: % de cuencas que mejoran frente a Ridge", "≥ 70 %", 100 * (d_lin > 0).mean(), (d_lin > 0).mean() >= .7),
-    ("P5: mejora mediana del NSE frente a Ridge", "≥ 0,10", d_lin.median(), d_lin.median() >= .1),
-    ("P5: t pareada frente a Ridge (p), NSE", "< 0,05", filas_p5[0]["t pareada (p)"], filas_p5[0]["t pareada (p)"] < .05),
-    ("P5: t pareada frente a Ridge (p), NSE acotado", "< 0,05", filas_p5[0]["t pareada, NSE acotado (p)"], filas_p5[0]["t pareada, NSE acotado (p)"] < .05),
-    ("P9: recall mediano de crecientes", "≥ 0,70", c_el.recall.median(), c_el.recall.median() >= .7),
-    ("P9: precisión mediana de crecientes", "≥ 0,50", c_el.precision.median(), c_el.precision.median() >= .5),
+    ("P1: NSE mediano, cuencas con estación", "≥ 0,70", mt.loc[ELEGIDO].NSE.median(), mt.loc[ELEGIDO].NSE.median() >= .7),
+    ("P1: KGE mediano, cuencas con estación", "≥ 0,70", mt.loc[ELEGIDO].KGE.median(), mt.loc[ELEGIDO].KGE.median() >= .7),
+    ("P2: NSE mediano, cuencas sin estación", "≥ 0,50", me.loc[ELEGIDO].NSE.median(), me.loc[ELEGIDO].NSE.median() >= .5),
+    ("P3: mejora mediana frente a Ridge (cuencas vistas)", "IC > 0 y ≥ 0,10", r_ridge["mejora mediana"], bool(r_ridge.cumple)),
+    ("P3: mejora mediana frente a Random Forest (cuencas vistas)", "IC > 0 y ≥ 0,10", r_rf["mejora mediana"], bool(r_rf.cumple)),
+    ("P3: mejora mediana frente a Ridge (cuencas no vistas)", "IC > 0 y ≥ 0,10", q_ridge["mejora mediana"], bool(q_ridge.cumple)),
+    ("P3: mejora mediana frente a Random Forest (cuencas no vistas)", "IC > 0 y ≥ 0,10", q_rf["mejora mediana"], bool(q_rf.cumple)),
+    ("KPI 1: % de cuencas no vistas con EVM ≤ 15 %", "≥ 70 %", 100 * (evm_no_vistas[ELEGIDO] <= .15).mean(), (evm_no_vistas[ELEGIDO] <= .15).mean() >= .7),
+    ("KPI 1: % de cuencas vistas con EVM ≤ 15 % (referencia)", "—", 100 * (v_el <= .15).mean(), None),
+    ("KPI 2: recall mediano de crecientes", "≥ 0,70", c_el.recall.median(), c_el.recall.median() >= .7),
+    ("KPI 2: precisión mediana de crecientes", "≥ 0,50", c_el.precision.median(), c_el.precision.median() >= .5),
+    ("KPI 2: valor esperado (Provost)", "> 0", float("nan"), None),
 ], columns=["KPI", "meta", "resultado", "¿cumple?"]).set_index("KPI")
-kpi["¿cumple?"] = kpi["¿cumple?"].map({True: "sí", False: "no"})
+kpi["¿cumple?"] = kpi["¿cumple?"].map({True: "sí", False: "no", None: "sin meta"})
+kpi.loc["KPI 2: valor esperado (Provost)", "¿cumple?"] = "sin costos"
 display(kpi.round(3))
 kpi.to_csv(OUT / "kpis.csv")"""),
-    ("md", r"""**Lectura.** El modelo cumple la comparación contra la línea base, pero no las metas absolutas del primer reporte.
+    ("md", r"""**Lectura.** El modelo mejora a la regresión lineal, pero no llega a las metas absolutas del documento.
 
-- **P4 no se cumple.** En cuencas con estación el NSE mediano en prueba es 0,373 y el KGE mediano 0,499, lejos de 0,70. Solo el Orinoco se acerca (NSE 0,687); el Pacífico llega a 0,50 y el Magdalena-Cauca y el Caribe se quedan en 0,33 y 0,30. El 91 % de las cuencas tiene NSE positivo, es decir, el modelo casi siempre es mejor que predecir el promedio, pero no reproduce bien la variación diaria.
-- **P6 no se cumple.** En cuencas sin estación el NSE mediano es 0,207, contra 0,124 de Ridge. El resultado es estable: con los folds de las tres semillas mejor equilibradas va de 0,200 a 0,212, y en las 190 cuencas sin cuencas de entrenamiento aguas arriba es 0,198, así que no depende de cuencas anidadas. Es menor que en la validación espacial (0,289), lo que muestra cuánto cambia el resultado de un periodo a otro.
-- **P5 se cumple en lo práctico.** El 91,5 % de las cuencas mejora frente a Ridge, con una mejora mediana de 0,164. La prueba t planeada da p = 0,052, justo por encima de 0,05, pero eso se debe a dos cuencas con caudal casi constante (24017820 y 16057050, con unos 0,1 mm/día de media) donde Ridge tiene NSE de −224 y −186. Con el NSE acotado la prueba t da p < 0,0001, y Wilcoxon también. Frente a Random Forest no hay diferencia útil: mejora mediana de −0,003 y t pareada p = 0,33.
-- **P7: el desempeño sí cambia entre regiones.** ANOVA con NSE acotado F = 13,9 y Kruskal-Wallis H = 40,5, ambos con p < 0,0001. El ANOVA sobre el NSE sin acotar (p = 0,88) no es confiable por las mismas dos cuencas.
-- **P9 se cumple a medias.** La precisión mediana es 0,50, en el límite, pero el recall mediano es 0,17: el modelo rara vez pasa el umbral de creciente porque se queda corto en los picos (sección 4). El error de volumen mensual mediano es 21 % y solo el 25 % de las cuencas queda en 15 % o menos.
-- **P8.** El NSE no se relaciona con el coeficiente de escorrentía (ρ = 0,09, p = 0,17), así que entre las cuencas conservadas la calidad de la lluvia, medida así, no explica el desempeño. Las cuencas con coeficiente mayor que 1 se descartaron antes de modelar, por lo que la pregunta original no se puede responder."""),
+- **P1 no se cumple.** En cuencas con estación el NSE mediano en prueba es 0,373 (IC 95 %: 0,323 a 0,399) y el KGE mediano 0,499, lejos de 0,70. Solo el Orinoco se acerca (NSE 0,687); el Pacífico llega a 0,50 y el Magdalena-Cauca y el Caribe se quedan cerca de 0,33 y 0,30. Es mejor que predecir el promedio en casi todas las cuencas, pero no reproduce bien la variación diaria.
+- **P2 no se cumple.** En cuencas sin estación el NSE mediano es 0,207 (IC 95 %: 0,131 a 0,249), contra la meta de 0,50. Es estable ante los folds (0,200 a 0,212 con tres semillas) y casi igual en las 190 cuencas sin cuencas de entrenamiento aguas arriba (0,198), así que no se explica por cuencas anidadas. Por región, el Orinoco llega a 0,529, pero con un intervalo de 0,24 a 0,68; el Caribe (0,156, intervalo de −0,16 a 0,32) y el Amazonas (0,132, con solo 11 cuencas e intervalo de −0,37 a 0,69) no se distinguen de cero.
+- **P3, el LSTM frente a la regresión lineal y al Random Forest.** Frente a la regresión lineal, el LSTM mejora 0,160 el NSE por cuenca en cuencas vistas (IC 95 %: 0,127 a 0,197) y cumple el criterio, pero en cuencas no vistas mejora 0,038 (IC de 0,013 a 0,065): el intervalo excluye 0, aunque no llega a la mejora de 0,10 exigida. **Frente al Random Forest no agrega valor:** en cuencas vistas queda peor (−0,012, IC de −0,023 a −0,003) y en no vistas no se distingue (−0,022, IC de −0,056 a 0,011). El Gradient boosting tampoco se distingue del LSTM (0,004 y 0,016, con intervalos que incluyen 0), y frente a la regresión lineal mejora 0,164 en vistas (IC de 0,142 a 0,210) y 0,058 en no vistas (IC de 0,024 a 0,083).
+- **El LSTM no supera a los modelos de árboles.** NSE mediano de 0,349 en cuencas vistas (Gradient boosting 0,373) y de 0,174 en no vistas (0,207), y 0,236 contra 0,289 en la validación espacial con que se escoge el algoritmo. Tiene el KGE más alto en cuencas vistas (0,500) y el menor RMSE (1,69 mm/día). Se probaron solo 4 configuraciones y 10 épocas, así que el resultado no descarta que un entrenamiento más largo lo mejore unas centésimas; lo que sí muestra es que cambiar de arquitectura no cierra la brecha con las metas.
+- **KPI 1.** Con la definición del documento (EVM = Σ|V est − V obs| / Σ V obs por cuenca), solo el 2,8 % de las cuencas no vistas queda con un error de volumen mensual de 15 % o menos, contra la meta de 70 % (13,0 % en cuencas vistas; el LSTM, 1,6 %). Para planear aportes a embalses, la estimación mensual de estos modelos no es utilizable todavía.
+- **KPI 2.** La precisión mediana de las alertas de creciente es 0,50, en el límite de la meta, pero el recall mediano es 0,17 contra 0,70: el modelo casi nunca pasa el umbral de creciente porque se queda corto en los picos (sección 4). El valor esperado de Provost no se calculó, porque el documento todavía no tiene los costos.
+
+Las dos cuencas con NSE menor a −90 (24017820 y 16057050) no cambian estos resultados porque se usan medianas y el bootstrap; la sección 5 explica por qué dan valores tan extremos."""),
 
     ("md", r"""## 4. Evaluación cualitativa
 ### 4a. Hidrogramas
@@ -282,23 +304,230 @@ fig.tight_layout(); fig.savefig(OUT / "fig_importancia.png", dpi=200); plt.show(
 - **Mapas.** Funciona mejor en las cuencas grandes de la Orinoquía y la Amazonía y peor en las pequeñas de la cordillera y del Caribe. El NSE crece con el área (ρ de Spearman = 0,51) y baja un poco con la aridez (−0,17). En cuencas no vistas el contraste se acentúa: varias cuencas andinas y del Caribe quedan con NSE negativo.
 - **Importancia.** Las variables más usadas son la lluvia acumulada de 30 y 90 días (P30 y P90) y la de 7 días. La lluvia del mismo día (P) casi no se usa (0,007). Eso explica los picos recortados: el modelo aprende la humedad de fondo de la cuenca, no la respuesta a un aguacero. Los atributos de la cuenca suman 0,107 de importancia contra 0,467 de las variables diarias; con tan poco peso en lo que distingue a una cuenca de otra, la transferencia a cuencas no vistas es débil."""),
 
+    ("md", r"""### 4f. Los algoritmos lado a lado: KPI y métricas ampliadas
+Además de NSE y KGE, se miran sus componentes: el KGE combina la correlación $r$, la razón de variabilidades $\alpha = \sigma_{est}/\sigma_{obs}$ (menor que 1: el modelo aplana la serie) y la razón de medias $\beta = \mu_{est}/\mu_{obs}$ (sesgo). Se agregan el NSE sobre el logaritmo del caudal (pesa los estiajes en vez de las crecientes) y el sesgo porcentual PBIAS. Todas son medianas entre las 248 cuencas."""),
+    ("code", r"""def comp_kge(o, e):
+    r = np.corrcoef(o, e)[0, 1] if o.std() > 0 and e.std() > 0 else np.nan
+    return r, e.std() / o.std(), e.mean() / o.mean()
+
+def metricas_ext(pred, algs):
+    filas = []
+    for g, d in pred.groupby("gauge_id"):
+        o = d.q.to_numpy(float); lo = np.log(o + .01)
+        for a in algs:
+            e = d[a].to_numpy(float); le = np.log(np.clip(e, 0, None) + .01)
+            r, alfa, beta = comp_kge(o, e)
+            filas.append(dict(gauge_id=g, algoritmo=a, r=r, alfa=alfa, beta=beta, PBIAS=100 * (e.sum() - o.sum()) / o.sum(),
+                              logNSE=1 - ((lo - le) ** 2).sum() / ((lo - lo.mean()) ** 2).sum()))
+    return pd.DataFrame(filas)
+
+ext_t, ext_e = metricas_ext(pt, ALG), metricas_ext(pe[S0], ALG)
+resumen = pd.concat({"P1: cuencas vistas": pd.concat([mt.groupby("algoritmo")[["NSE", "KGE", "RMSE", "MAE"]].median(), ext_t.groupby("algoritmo")[["logNSE", "r", "alfa", "beta", "PBIAS"]].median()], axis=1),
+                     "P2: cuencas no vistas": pd.concat([me.groupby("algoritmo")[["NSE", "KGE", "RMSE", "MAE"]].median(), ext_e.groupby("algoritmo")[["logNSE", "r", "alfa", "beta", "PBIAS"]].median()], axis=1)}, axis=1).loc[ALG]
+display(resumen.round(3))
+resumen.to_csv(OUT / "metricas_ampliadas.csv")
+
+filas_k = {}
+for a in ALG:
+    cr, ev = mo.crecientes(pt, a, umbral), mo.evm_documento(pe[S0], a)
+    filas_k[a] = {"P1: NSE mediano (≥ 0,70)": mt.loc[a].NSE.median(), "P1: KGE mediano (≥ 0,70)": mt.loc[a].KGE.median(),
+                  "P2: NSE mediano (≥ 0,50)": me.loc[a].NSE.median(), "KPI 1: % no vistas con EVM ≤ 15 % (≥ 70 %)": 100 * (ev <= .15).mean(),
+                  "KPI 2: recall (≥ 0,70)": cr.recall.median(), "KPI 2: precisión (≥ 0,50)": cr.precision.median()}
+kpi_alg = pd.DataFrame(filas_k)
+display(kpi_alg.round(3))
+kpi_alg.to_csv(OUT / "kpis_por_algoritmo.csv")"""),
+    ("md", "### 4g. Distribución del NSE por cuenca\nLa mediana esconde cuántas cuencas quedan bien o mal. Las curvas acumuladas muestran la fracción de cuencas con NSE menor o igual a cada valor (más a la derecha es mejor); la línea punteada es la meta."),
+    ("code", r"""fig, ax = plt.subplots(1, 2, figsize=(11, 3.8), sharey=True)
+for a_, m_, t, meta in ((ax[0], mt, "P1: cuencas vistas", .7), (ax[1], me, "P2: cuencas no vistas", .5)):
+    for a in ALG:
+        v = np.sort(m_.loc[a].NSE.dropna().clip(-1, 1))
+        a_.step(v, np.arange(1, len(v) + 1) / len(v), where="post", color=COLOR_A[a], label=f"{a} (mediana {np.median(m_.loc[a].NSE.dropna()):.2f})")
+    a_.axvline(meta, color="#555", ls=":"); a_.axvline(0, color="#aaa", lw=.6)
+    a_.set(xlim=(-1, 1), xlabel="NSE por cuenca (recortado a −1)", title=t); a_.legend(fontsize=8, loc="upper left")
+ax[0].set_ylabel("fracción de cuencas con NSE ≤ x")
+fig.tight_layout(); fig.savefig(OUT / "fig_ecdf_nse.png", dpi=200); plt.show()
+for a in ALG:
+    print(f"{a:18s} cuencas con NSE > 0: {int((mt.loc[a].NSE > 0).sum())} vistas, {int((me.loc[a].NSE > 0).sum())} no vistas;  "
+          f"NSE ≥ meta: {int((mt.loc[a].NSE >= .7).sum())} vistas (0,70), {int((me.loc[a].NSE >= .5).sum())} no vistas (0,50)")"""),
+    ("code", r"""d = pd.concat({"P1: cuencas vistas": mt, "P2: cuencas no vistas": me}, names=["evaluación", "algoritmo", "gauge_id"]).reset_index()
+d["region"] = d.gauge_id.map(region)
+fig, ax = plt.subplots(1, 2, figsize=(12, 4), sharey=True)
+for a_, (t, g) in zip(ax, d.groupby("evaluación")):
+    sns.boxplot(data=g, x="region", y="NSE", hue="algoritmo", order=ORDEN, hue_order=ALG, palette=COLOR_A, showfliers=False, ax=a_)
+    a_.axhline(0, color="#555", lw=.6); a_.set(ylim=(-1, 1), title=t, xlabel=""); a_.tick_params(axis="x", rotation=20)
+ax[0].legend(fontsize=8); ax[1].get_legend().remove()
+fig.tight_layout(); fig.savefig(OUT / "fig_nse_region_algoritmo.png", dpi=200); plt.show()"""),
+    ("md", "### 4h. Observado contra estimado\nCada punto es un día de prueba (muestra de 150.000), en escala logarítmica para ver crecientes y estiajes. La diagonal es el modelo perfecto."),
+    ("code", r"""m_ = pt.sample(150_000, random_state=0)
+fig, ax = plt.subplots(1, len(ALG), figsize=(3.6 * len(ALG), 3.8), sharex=True, sharey=True)
+for a_, a in zip(np.atleast_1d(ax), ALG):
+    h = a_.hexbin(np.log10(m_.q + .01), np.log10(m_[a].clip(lower=0) + .01), gridsize=60, bins="log", cmap="viridis", mincnt=1)
+    a_.plot([-2, 2.2], [-2, 2.2], color="#d62728", lw=1); a_.set(title=a, xlabel="log10(observado + 0,01) [mm/día]")
+np.atleast_1d(ax)[0].set_ylabel("log10(estimado + 0,01) [mm/día]")
+fig.tight_layout(); fig.savefig(OUT / "fig_observado_estimado_log.png", dpi=200); plt.show()"""),
+    ("md", "### 4i. Sesgo según el nivel del caudal\nPara cada cuenca se ordenan los días de prueba por caudal observado y se compara lo estimado con lo observado en cada tramo (suma estimada / suma observada; 1 es sin sesgo). La mediana entre cuencas muestra dónde se equivoca cada algoritmo: por debajo de 1 en los caudales altos es el recorte de los picos."),
+    ("code", r"""CORTES = [0, .1, .25, .5, .75, .9, .95, .99, 1.0]
+ETIQ = ["0–10 %", "10–25", "25–50", "50–75", "75–90", "90–95", "95–99", "99–100 %"]
+def sesgo_nivel(pred, a):
+    col = []
+    for g, d in pred.groupby("gauge_id"):
+        c = pd.cut(d.q.rank(pct=True, method="first"), CORTES, include_lowest=True, labels=False)
+        t = d.assign(c=c).groupby("c").agg(o=("q", "sum"), e=(a, "sum"))
+        col.append((t.e / t.o).rename(g))
+    return pd.concat(col, axis=1).median(axis=1)
+sn = pd.DataFrame({a: sesgo_nivel(pt, a) for a in ALG}); sn.index = ETIQ
+display(sn.round(3).rename_axis("tramo del caudal observado (de menor a mayor)"))
+fig, ax = plt.subplots(figsize=(7.5, 3.4))
+for a in ALG:
+    ax.plot(ETIQ, sn[a], marker="o", color=COLOR_A[a], label=a)
+ax.axhline(1, color="#555", lw=.8); ax.set(ylabel="estimado / observado (mediana entre cuencas)", title="Cuencas vistas, periodo de prueba"); ax.legend(fontsize=8)
+fig.tight_layout(); fig.savefig(OUT / "fig_sesgo_por_nivel.png", dpi=200); plt.show()"""),
+    ("md", "### 4j. Componentes del KGE: correlación, variabilidad y sesgo\n$r$ cerca de 1 es buena fase; $\\alpha < 1$ es una serie aplanada; $\\beta \\ne 1$ es sesgo de volumen."),
+    ("code", r"""fig, ax = plt.subplots(1, 3, figsize=(12, 3.6))
+for a_, c, t, ref in zip(ax, ["r", "alfa", "beta"], ["correlación r", "variabilidad α = σ est / σ obs", "sesgo β = μ est / μ obs"], [1, 1, 1]):
+    sns.boxplot(data=pd.concat({"P1: vistas": ext_t, "P2: no vistas": ext_e}, names=["ev"]).reset_index(level=0), x="algoritmo", y=c, hue="ev", order=ALG,
+                showfliers=False, palette=["#2a78d6", "#eda100"], ax=a_)
+    a_.axhline(ref, color="#555", lw=.8); a_.set(title=t, xlabel="", ylabel=""); a_.tick_params(axis="x", rotation=25)
+    if a_ is not ax[0]: a_.get_legend().remove()
+fig.tight_layout(); fig.savefig(OUT / "fig_componentes_kge.png", dpi=200); plt.show()"""),
+    ("md", "### 4k. Detección de crecientes\nUna creciente es un día con caudal sobre el percentil 95 de entrenamiento de su cuenca. Se cuenta el estimado dividido entre ese umbral como puntaje: las curvas ROC y de precisión–recall (todas las cuencas juntas) muestran cuánto separa cada algoritmo; el barrido de umbral de alerta (alerta si estimado > k · umbral) muestra si bajar el umbral permite alcanzar el recall de 0,70 y a qué precisión."),
+    ("code", r"""from sklearn.metrics import average_precision_score, precision_recall_curve, roc_auc_score, roc_curve
+d0 = pt.join(umbral, on="gauge_id"); obs = (d0.q > d0.umbral).to_numpy()
+fig, ax = plt.subplots(1, 2, figsize=(10, 3.8))
+filas_auc = {}
+for a in ALG:
+    sc = (d0[a] / d0.umbral).to_numpy()
+    fpr, tpr, _ = roc_curve(obs, sc); pr, rc, _ = precision_recall_curve(obs, sc)
+    ax[0].plot(fpr, tpr, color=COLOR_A[a], label=a); ax[1].plot(rc, pr, color=COLOR_A[a], label=a)
+    filas_auc[a] = {"AUC ROC": roc_auc_score(obs, sc), "AUC precisión–recall": average_precision_score(obs, sc)}
+ax[0].plot([0, 1], [0, 1], color="#aaa", ls=":"); ax[0].set(xlabel="falsas alarmas (1 − especificidad)", ylabel="recall", title="ROC")
+ax[1].axhline(obs.mean(), color="#aaa", ls=":"); ax[1].axvline(.7, color="#555", ls=":"); ax[1].axhline(.5, color="#555", ls=":")
+ax[1].set(xlabel="recall", ylabel="precisión", title="Precisión–recall (puntos: metas 0,70 y 0,50)"); ax[0].legend(fontsize=8)
+fig.tight_layout(); fig.savefig(OUT / "fig_roc_pr_crecientes.png", dpi=200); plt.show()
+display(pd.DataFrame(filas_auc).T.round(3))
+
+def barrido(pred, a, ks):
+    d = pred.join(umbral, on="gauge_id"); o = d.q > d.umbral; out = []
+    for k in ks:
+        e = d[a] > k * d.umbral
+        g = pd.DataFrame({"gauge_id": d.gauge_id, "vp": o & e, "o": o, "e": e}).groupby("gauge_id").sum()
+        out.append(dict(k=k, recall=(g.vp / g.o.replace(0, np.nan)).median(), precision=(g.vp / g.e.replace(0, np.nan)).median()))
+    return pd.DataFrame(out).set_index("k")
+KS = [.3, .4, .5, .6, .7, .8, .9, 1.0, 1.1]
+bar = {a: barrido(pt, a, KS) for a in ALG}
+fig, ax = plt.subplots(1, 2, figsize=(10, 3.4), sharex=True)
+for a in ALG:
+    ax[0].plot(KS, bar[a].recall, marker="o", color=COLOR_A[a], label=a); ax[1].plot(KS, bar[a].precision, marker="o", color=COLOR_A[a], label=a)
+ax[0].axhline(.7, color="#555", ls=":"); ax[1].axhline(.5, color="#555", ls=":")
+ax[0].set(xlabel="k (alerta si estimado > k · umbral)", ylabel="recall mediano", title="Recall"); ax[1].set(xlabel="k (alerta si estimado > k · umbral)", ylabel="precisión mediana", title="Precisión"); ax[0].legend(fontsize=8)
+fig.tight_layout(); fig.savefig(OUT / "fig_barrido_umbral_alerta.png", dpi=200); plt.show()
+display(pd.concat({a: bar[a] for a in ALG}, axis=1).round(3))"""),
+    ("md", "### 4l. Estacionalidad y estabilidad\nNSE por mes del año (mediana entre cuencas): en qué temporada falla cada algoritmo. Y la estabilidad entre los 5 folds espaciales: si un fold arrastra el resultado."),
+    ("code", r"""def nse_mes(pred, a):
+    d = pred.assign(mes=pred.Fecha.dt.month)
+    f = lambda g: 1 - ((g.q - g[a]) ** 2).sum() / ((g.q - g.q.mean()) ** 2).sum() if g.q.std() > 0 else np.nan
+    return d.groupby(["gauge_id", "mes"]).apply(f, include_groups=False).unstack().median()
+nm = pd.DataFrame({a: nse_mes(pt, a) for a in ALG})
+fig, ax = plt.subplots(1, 2, figsize=(11, 3.4))
+for a in ALG:
+    ax[0].plot(nm.index, nm[a], marker="o", color=COLOR_A[a], label=a)
+ax[0].axhline(0, color="#555", lw=.6); ax[0].set(xlabel="mes", ylabel="NSE mediano por cuenca y mes", title="P1: estacionalidad", xticks=range(1, 13)); ax[0].legend(fontsize=8)
+fo = me.reset_index().assign(fold=lambda t: t.gauge_id.map(folds.fold))
+sns.boxplot(data=fo, x="fold", y="NSE", hue="algoritmo", hue_order=ALG, palette=COLOR_A, showfliers=False, ax=ax[1])
+ax[1].axhline(0, color="#555", lw=.6); ax[1].set(ylim=(-1, 1), title="P2: NSE por fold espacial", xlabel="fold"); ax[1].get_legend().remove()
+fig.tight_layout(); fig.savefig(OUT / "fig_estacionalidad_folds.png", dpi=200); plt.show()
+display(fo.groupby(["fold", "algoritmo"]).NSE.median().unstack()[ALG].round(3).rename_axis("NSE mediano por fold (cuencas no vistas)"))"""),
+    ("md", "### 4m. De qué depende el NSE de una cuenca\nNSE de cada cuenca (algoritmo escogido, cuencas vistas) contra el tamaño, la aridez, la altitud y la cobertura de bosque, con la correlación de Spearman. Y la brecha entre cuencas vistas y no vistas."),
+    ("code", r"""e = est.join(mt.loc[ELEGIDO].NSE.rename("NSE")).join(me.loc[ELEGIDO].NSE.rename("NSE_no_vista"))
+fig, ax = plt.subplots(1, 5, figsize=(17, 3.4))
+for a_, c in zip(ax[:4], ["log_area", "aridez", "mean_ele", "forest_perc"]):
+    a_.scatter(e[c], e.NSE.clip(-1, 1), s=9, alpha=.6, color="#2a78d6")
+    rho = stats.spearmanr(e[c], e.NSE, nan_policy="omit")
+    a_.set(xlabel=c, title=f"ρ = {rho.statistic:.2f}", ylim=(-1.05, 1.05)); a_.axhline(0, color="#555", lw=.6)
+ax[0].set_ylabel("NSE por cuenca (vistas)")
+for r_ in ORDEN:
+    k = e[e.region == r_]; ax[4].scatter(k.NSE.clip(-1, 1), k.NSE_no_vista.clip(-1, 1), s=12, alpha=.7, label=r_, color=COLOR.get(r_) if "COLOR" in globals() else None)
+ax[4].plot([-1, 1], [-1, 1], color="#555", lw=.8); ax[4].set(xlabel="NSE cuenca vista", ylabel="NSE cuenca no vista", title="Brecha de generalización"); ax[4].legend(fontsize=7)
+fig.tight_layout(); fig.savefig(OUT / "fig_nse_vs_atributos.png", dpi=200); plt.show()
+print(f"Mediana de la brecha NSE vista − no vista ({ELEGIDO}): {(e.NSE - e.NSE_no_vista).median():.3f}; en {int((e.NSE_no_vista > e.NSE).sum())} cuencas la no vista es mejor")"""),
+    ("md", r"""### 4n. Matrices de confusión de las alertas de creciente (Práctica 2)
+Aunque el caudal es un problema de regresión, la alerta de creciente es una **clasificación**: cada día es "creciente" (caudal observado sobre el percentil 95 de entrenamiento de su cuenca) o no, y el modelo emite "alerta" o "sin alerta" con el mismo umbral. La matriz cruza lo observado (filas) con lo estimado (columnas); cada fila suma 100 %. La celda de abajo a la derecha es el **recall** (crecientes detectadas) y la de arriba a la derecha son las **falsas alarmas**. Los conteos juntan las 248 cuencas, por eso las cifras difieren de las medianas por cuenca del KPI 2."""),
+    ("code", r"""from sklearn.metrics import cohen_kappa_score, confusion_matrix, f1_score
+d0 = pt.join(umbral, on="gauge_id"); obs_c = (d0.q > d0.umbral).to_numpy()
+fig, ax = plt.subplots(1, len(ALG), figsize=(3.6 * len(ALG), 3.5))
+filas_cm = {}
+for a_, a in zip(np.atleast_1d(ax), ALG):
+    est_c = (d0[a] > d0.umbral).to_numpy()
+    cm = confusion_matrix(obs_c, est_c); pc = cm / cm.sum(1, keepdims=True)
+    sns.heatmap(pc, annot=np.array([[f"{100 * pc[i, j]:.0f} %\n{cm[i, j]:,}".replace(",", ".") for j in range(2)] for i in range(2)]), fmt="", cmap="Blues", vmin=0, vmax=1,
+                cbar=False, ax=a_, xticklabels=["sin alerta", "alerta"], yticklabels=["sin creciente", "creciente"], linewidths=1)
+    a_.set(title=a, xlabel="estimado", ylabel="observado" if a == ALG[0] else "")
+    vp, fp, fn, vn = cm[1, 1], cm[0, 1], cm[1, 0], cm[0, 0]
+    filas_cm[a] = {"recall": vp / (vp + fn), "precisión": vp / (vp + fp), "F1": f1_score(obs_c, est_c), "falsas alarmas (% de días sin creciente)": 100 * fp / (fp + vn), "exactitud": (vp + vn) / cm.sum()}
+fig.tight_layout(); fig.savefig(OUT / "fig_matrices_confusion_alertas.png", dpi=200); plt.show()
+display(pd.DataFrame(filas_cm).T.round(3).rename_axis("todas las cuencas juntas (umbral = percentil 95)"))"""),
+    ("md", r"""### 4o. Matriz de confusión por categorías de caudal
+Se divide el caudal de cada cuenca en **cuatro categorías** con sus propios percentiles de entrenamiento: estiaje (menor al p25), normal (p25 a p75), alto (p75 a p95) y creciente (mayor al p95). Se compara la categoría observada con la estimada. Lo que cae en la diagonal es acierto; las celdas debajo de la diagonal son subestimaciones (el modelo dice una categoría más baja que la real), y las de arriba, sobrestimaciones. Se agregan la exactitud y el coeficiente kappa de Cohen, que descuenta el acierto por azar."""),
+    ("code", r"""qt = X[X.particion == "entrenamiento"].groupby("gauge_id").q.quantile([.25, .75, .95]).unstack()
+qt.columns = ["q25", "q75", "q95"]; d1 = pt.join(qt, on="gauge_id")
+cat = lambda s: ((s > d1.q25).astype(int) + (s > d1.q75).astype(int) + (s > d1.q95).astype(int)).to_numpy()
+NOMBRES = ["estiaje", "normal", "alto", "creciente"]; c_obs = cat(d1.q)
+fig, ax = plt.subplots(1, len(ALG), figsize=(3.9 * len(ALG), 3.8)); filas_k4 = {}
+for a_, a in zip(np.atleast_1d(ax), ALG):
+    c_est = cat(d1[a]); cm = confusion_matrix(c_obs, c_est, labels=range(4)); pc = cm / cm.sum(1, keepdims=True)
+    sns.heatmap(pc, annot=np.array([[f"{100 * pc[i, j]:.0f} %" for j in range(4)] for i in range(4)]), fmt="", cmap="Blues", vmin=0, vmax=1, cbar=False, ax=a_,
+                xticklabels=NOMBRES, yticklabels=NOMBRES, linewidths=1)
+    a_.set(title=a, xlabel="categoría estimada", ylabel="categoría observada" if a == ALG[0] else ""); a_.tick_params(axis="x", rotation=30)
+    filas_k4[a] = {"exactitud": float((c_obs == c_est).mean()), "kappa de Cohen": cohen_kappa_score(c_obs, c_est),
+                   "subestima (categoría más baja)": float((c_est < c_obs).mean()), "sobrestima (categoría más alta)": float((c_est > c_obs).mean())}
+fig.tight_layout(); fig.savefig(OUT / "fig_matrices_confusion_categorias.png", dpi=200); plt.show()
+display(pd.DataFrame(filas_k4).T.round(3).rename_axis("cuatro categorías de caudal, todas las cuencas"))"""),
+    ("md", r"""### 4p. Residuos: valores reales contra predichos, residuos contra predichos y gráfico Q-Q (Práctica 1)
+Para el modelo escogido: el residuo es lo estimado menos lo observado. Si el modelo estuviera bien especificado, los residuos no dependerían de lo predicho y se parecerían a una normal; el gráfico Q-Q compara sus cuantiles con los de una normal (la diagonal es una normal perfecta)."""),
+    ("code", r"""m_ = pt.sample(150_000, random_state=1); res = (m_[ELEGIDO] - m_.q).to_numpy()
+fig, ax = plt.subplots(1, 3, figsize=(14, 3.8))
+ax[0].hexbin(m_.q.clip(upper=40), m_[ELEGIDO].clip(lower=0, upper=40), gridsize=55, bins="log", cmap="viridis", mincnt=1); ax[0].plot([0, 40], [0, 40], color="#d62728", lw=1)
+ax[0].set(xlabel="observado [mm/día]", ylabel="estimado [mm/día]", title="Valores reales contra predichos")
+ax[1].hexbin(m_[ELEGIDO].clip(lower=0, upper=40), np.clip(res, -30, 30), gridsize=55, bins="log", cmap="viridis", mincnt=1); ax[1].axhline(0, color="#d62728", lw=1)
+ax[1].set(xlabel="estimado [mm/día]", ylabel="residuo (estimado − observado)", title="Residuos contra predichos")
+(osm, osr), (pend, orig, r) = stats.probplot(res, dist="norm")
+ax[2].scatter(osm[::50], osr[::50], s=4, alpha=.5, color="#2a78d6"); ax[2].plot(osm, pend * osm + orig, color="#d62728", lw=1)
+ax[2].set(xlabel="cuantiles teóricos de una normal", ylabel="cuantiles de los residuos", title="Gráfico Q-Q de los residuos", ylim=(-15, 15))
+fig.tight_layout(); fig.savefig(OUT / "fig_residuos.png", dpi=200); plt.show()
+print(f"{ELEGIDO}: residuo medio {res.mean():.3f} mm/día, mediano {np.median(res):.3f}; asimetría {stats.skew(res):.2f}; curtosis en exceso {stats.kurtosis(res):.1f}; "
+      f"el {100 * (np.abs(res) > 3 * res.std()).mean():.1f} % de los residuos pasa de 3 desviaciones (en una normal sería 0,3 %)")"""),
+    ("md", r"""### 4q. ¿Los algoritmos aciertan distinto en las alertas? Prueba de McNemar (Práctica 4)
+Se compara, día a día, si cada algoritmo **acierta** la alerta (alerta cuando hay creciente y sin alerta cuando no la hay). McNemar solo mira los días en que uno acierta y el otro falla: si los dos fallan o aciertan por igual, el p-valor es alto. Los días consecutivos no son independientes, así que los p-valores son optimistas; sirven de referencia y no de prueba definitiva."""),
+    ("code", r"""ok_alerta = {a: ((d0[a] > d0.umbral).to_numpy() == obs_c) for a in ALG}
+filas_mc = []
+for otro in [a for a in ALG if a != ELEGIDO]:
+    n10 = int((ok_alerta[ELEGIDO] & ~ok_alerta[otro]).sum()); n01 = int((~ok_alerta[ELEGIDO] & ok_alerta[otro]).sum())
+    filas_mc.append({"comparación": f"{ELEGIDO} contra {otro}", "solo acierta el primero": n10, "solo acierta el segundo": n01,
+                     "p (McNemar exacto)": stats.binomtest(min(n10, n01), n10 + n01, .5).pvalue if n10 + n01 else np.nan})
+display(pd.DataFrame(filas_mc).set_index("comparación").round(4))"""),
+    ("md", r"""**Lectura de 4n a 4q.** Las matrices, los residuos y la prueba de McNemar cuentan lo mismo que el resto de la sección 4: **el modelo reproduce el régimen pero aplana los extremos**.
+
+- **Alertas de creciente (4n).** De cada 100 crecientes, el Gradient boosting detecta 18 y deja pasar 82. Las falsas alarmas son pocas (1,4 % de los días sin creciente), así que cuando avisa acierta casi la mitad de las veces (precisión 0,48). La exactitud de 93 % engaña: solo el 6,8 % de los días es creciente, y un modelo que nunca alertara acertaría el 93,2 %. El F1 es bajo en los cuatro (0,23 a 0,27, con el LSTM arriba); Ridge tiene el mismo recall que el LSTM, pero con más del doble de falsas alarmas (3,2 %), que es lo que lo separa de los demás.
+- **Categorías de caudal (4o).** El Gradient boosting acierta la categoría en el 59 % de los días (kappa de 0,35: acuerdo moderado a bajo, con Random Forest en 0,35 y el LSTM en 0,34). Los errores son simétricos y cercanos a las categorías vecinas: subestima el 19 % de los días y sobrestima el 22 %. Lo que más falla son los extremos: de los días de **estiaje**, casi la mitad (48 %) los clasifica como normales, y de las **crecientes**, solo el 18 % las acierta, el 61 % las pasa a "alto" y el 20 % a "normal".
+- **Residuos (4p).** El residuo medio es −0,21 mm/día (se queda corto en promedio, por los picos) y el mediano +0,09 (en el día típico sobrestima un poco): el modelo sobrestima lo bajo y subestima lo alto. Los errores crecen con el caudal estimado (el abanico del segundo gráfico) y las colas son muy pesadas: asimetría de −9,5, curtosis en exceso de 291, y el 1,4 % de los residuos pasa de 3 desviaciones (en una normal sería el 0,3 %). El gráfico Q-Q se aparta de la diagonal en las dos colas, sobre todo en la inferior, la de las subestimaciones grandes. Por eso los residuos no son normales y por eso las comparaciones entre modelos usan bootstrap y no pruebas t.
+- **McNemar (4q).** Frente a Ridge, el Gradient boosting acierta más alertas de forma clara (12.269 días en que solo él acierta, contra 4.970). Frente al Random Forest y al LSTM la diferencia es mínima y va en contra: el Random Forest acierta 332 días más de 460.000 y el LSTM 345 más. Con tantos días el p-valor sale pequeño aunque la diferencia casi no importa en la práctica, y los días consecutivos no son independientes. En detectar crecientes, los tres modelos no lineales son equivalentes: el orden por NSE no se sostiene para las alertas."""),
     ("md", r"""## 5. Oportunidades de mejora
 Ordenadas por el problema que atacan; las primeras son las de menor costo.
 
 1. **Picos recortados y estiajes sobreestimados.** Entrenar sobre $\log(q + \varepsilon)$ o $\sqrt{q}$ en lugar de $q$, o ponderar más los días altos en la pérdida. El caudal tiene cola pesada y el error cuadrático empuja las predicciones hacia el medio, que es lo que muestran las curvas de duración. Con la transformación logarítmica tampoco habría caudales negativos.
-2. **Respuesta a eventos de lluvia.** Agregar entradas que describan aguaceros y no solo acumulados: lluvia de los dos o tres días anteriores por separado, máximo de 3 días, intensidad, y un índice de humedad antecedente con decaimiento ajustado al tiempo de respuesta de la cuenca (que depende del área y la pendiente). Hoy la lluvia del día casi no se usa, y de eso depende el recall de crecientes (P9).
-3. **Cuencas no vistas (P6).** El modelo usa poco los atributos estáticos. Hay dos caminos: predecir el caudal normalizado por la media de largo plazo de la cuenca y estimar esa media aparte a partir de los atributos (regionalización en dos etapas), o entrenar modelos por región, donde el Orinoco ya funciona bien. El Caribe y el Amazonas tienen pocas cuencas (44 y 11) y necesitan más estaciones.
-4. **Cuencas con caudal casi constante.** Las cuencas 24017820 y 16057050 devuelven como caudal solo el 6 % y el 5 % de la lluvia, posible señal de regulación o extracciones, y ninguna de las seis banderas de la limpieza las marca. Conviene agregar una bandera para coeficientes de escorrentía muy bajos y revisarlas antes de decidir si se sacan. Para los KPIs conviene reportar también el NSE acotado o el KGE, que no se rompen con estos casos.
-5. **Modelo secuencial.** En la literatura de CAMELS, las redes recurrentes (LSTM) alcanzan NSE medianos cercanos a 0,7 porque aprenden la memoria de la cuenca sin variables acumuladas hechas a mano. No se entrenó porque no se vio en el curso; queda sujeto a la aprobación del profesor.
-6. **Metas de los KPIs.** Las metas P4 y P6 (0,70 y 0,50) venían de esos modelos secuenciales. Para un modelo tabular sin caudal rezagado, como este, metas más realistas serían NSE alrededor de 0,5 en cuencas con estación y 0,3 sin estación. Conviene revisarlas con el cliente antes de decidir si el modelo sirve para el producto de datos.
+2. **Respuesta a eventos de lluvia.** Agregar entradas que describan aguaceros y no solo acumulados: lluvia de los dos o tres días anteriores por separado, máximo de 3 días, intensidad, y un índice de humedad antecedente con decaimiento ajustado al tiempo de respuesta de la cuenca (que depende del área y la pendiente). Hoy la lluvia del día casi no se usa, y de eso depende el recall de crecientes (KPI 2).
+3. **Cuencas no vistas (P2).** El modelo usa poco los atributos estáticos. Hay dos caminos: predecir el caudal normalizado por la media de largo plazo de la cuenca y estimar esa media aparte a partir de los atributos (regionalización en dos etapas), o entrenar modelos por región, donde el Orinoco ya funciona bien. El Caribe y el Amazonas tienen pocas cuencas (44 y 11) y necesitan más estaciones.
+4. **Cuencas con caudal muy bajo.** Las cuencas 24017820 y 16057050 devuelven como caudal solo el 6 % y el 4 % de la lluvia (la mediana de las 248 es 56 %; la siguiente cuenca llega a 17 %). En el periodo de prueba su caudal medio es de 0,14 y 0,10 mm/día con desviaciones de 0,06 y 0,12, y entre el 16 % y el 28 % de sus días repiten el valor del día anterior (4 % en la mediana). No son caudales constantes: tienen poca variación en la prueba, y un error de 0,5 mm/día, normal para el modelo, da NSE de −100 o peor. Puede ser regulación, extracciones o una estación de baja resolución. Ninguna de las seis banderas de la limpieza las marca: `f_q_gt_p` quita el caudal excesivo, no el escaso, y `f_flatline` exige rachas de 7 o más días idénticos. Conviene evaluar una bandera de caudal muy bajo (por ejemplo, caudal/lluvia < 10 %) y revisar las dos cuencas antes de decidir si se sacan; mientras tanto los KPI se reportan con la mediana y el bootstrap, que no dependen de dos casos, junto con el KGE.
+5. **Modelo secuencial.** El LSTM no mejoró a los de árboles con 4 configuraciones y 10 épocas (NSE de 0,349 en cuencas vistas y 0,174 en no vistas). En la literatura de CAMELS-US, las redes recurrentes alcanzan NSE medianos cercanos a 0,7 con miles de cuencas y entrenamientos mucho más largos. Un entrenamiento más largo con parada temprana, un ensamble de semillas y entradas de lluvia de otra fuente podrían sumar unas centésimas; es poco probable que por sí solos lleguen a la meta.
+6. **Metas de los KPIs.** Las metas de P1 y P2 (0,70 y 0,50) venían de esos modelos secuenciales. Para un modelo tabular sin caudal rezagado, como este, metas más realistas serían NSE alrededor de 0,5 en cuencas con estación y 0,3 sin estación. Conviene revisarlas con el cliente antes de decidir si el modelo sirve para el producto de datos.
 7. **Búsqueda de hiperparámetros.** Como los hiperparámetros movieron el NSE menos de 0,02, el esfuerzo rinde más en variables y en la transformación del objetivo que en grillas más grandes."""),
     ("md", r"""## 6. Lo que pide el ítem 10
 
 | Lo que pide la rúbrica | Dónde |
 |---|---|
-| Al menos tres algoritmos | Ridge, gradient boosting y Random Forest (sección 1) |
-| Diferentes conjuntos de hiperparámetros | 28 configuraciones (sección 1) |
-| Evaluación cuantitativa con las métricas del enfoque analítico | NSE, KGE, RMSE y MAE por cuenca; KPIs P4 a P9 (sección 3) |
+| Al menos tres algoritmos | Ridge, Random Forest, gradient boosting y LSTM (sección 1) |
+| Diferentes conjuntos de hiperparámetros | 32 configuraciones: 28 de los modelos clásicos y 4 del LSTM (sección 1) |
+| Evaluación cuantitativa con las métricas del enfoque analítico | NSE, KGE, RMSE y MAE por cuenca; P1, P2, P3 y KPIs 1 y 2 (sección 3) |
 | Evaluación cualitativa complementaria | hidrogramas, curvas de duración, régimen mensual, mapas e importancia de variables (sección 4) |
 | Oportunidades de mejora | sección 5 |
 

@@ -7,7 +7,7 @@ gradient boosting):
   2. algoritmo: validación cruzada espacial sobre el periodo de validación, con la mejor configuración de cada uno;
      gana el mayor NSE mediano espacial y, si otro queda a menos de MARGEN, el más simple
   3. prueba, una sola vez: se reentrena con entrenamiento + validación y se predice el periodo de prueba en las
-     cuencas vistas (P4) y en las no vistas (P6, con varias semillas de folds)
+     cuencas vistas (P1) y en las no vistas (P2, con varias semillas de folds)
 
 Uso (desde la raíz del repositorio, tarda alrededor de una hora): python codigo/modelado.py
 Cada paso guarda su resultado en salidas/modelos/ y no se repite si ya existe; la búsqueda se guarda configuración
@@ -221,6 +221,16 @@ def error_volumen_mensual(pred, col, min_dias=25):
     m = d.groupby(["gauge_id", "mes"]).agg(obs=("q", "sum"), est=(col, "sum"), n=("q", "size"))
     m = m[(m.n >= min_dias) & (m.obs > 0)]
     return (m.est / m.obs - 1).abs().groupby("gauge_id").median().rename("error_volumen")
+
+
+def evm_documento(pred, col, min_dias=25):
+    """Error de volumen mensual del documento (Tabla 1): EVM = Σ|V est − V obs| / Σ V obs por cuenca, sobre los meses con al
+    menos `min_dias` días con dato. Con caudal específico el cociente es el mismo que con el volumen, porque el área es fija."""
+    d = pred.assign(mes=pred.Fecha.dt.to_period("M"))
+    t = d.groupby(["gauge_id", "mes"]).agg(obs=("q", "sum"), est=(col, "sum"), n=("q", "size"))
+    t = t[(t.n >= min_dias) & (t.obs > 0)].assign(err=lambda x: (x.est - x.obs).abs())
+    g = t.groupby("gauge_id")
+    return (g.err.sum() / g.obs.sum()).rename("EVM")
 
 
 def main():
