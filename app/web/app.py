@@ -6,7 +6,6 @@ Streamlit es la aplicación: se arranca con `streamlit run app.py`, va en su con
 Variables de entorno:
   API_PUBLICA  dirección de la API vista desde el navegador del usuario (por defecto http://localhost:8000)
 Uso:  streamlit run app.py        (desde app/web/)       Docker:  docker compose up --build        (desde app/)
-El respaldo hecho solo con controles de Streamlit y Plotly está en app_nativa.py.
 """
 import json
 import os

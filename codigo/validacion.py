@@ -146,12 +146,6 @@ def fechas_corte(filas):
     return t
 
 
-def cobertura_fecha_fija(filas, inicio, fin="2022-12-31"):
-    """Días utilizables de cada cuenca en un periodo de prueba fijo (como el del primer reporte)."""
-    m = (filas.Fecha >= inicio) & (filas.Fecha <= fin)
-    return filas[m].groupby("gauge_id").size().reindex(filas.gauge_id.unique(), fill_value=0)
-
-
 # ---------------------------------------------------------------- distribuciones
 def psi(ref, x, bins=10):
     """Índice de estabilidad poblacional de `x` frente a `ref`, con los deciles de `ref` como intervalos."""

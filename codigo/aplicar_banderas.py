@@ -25,7 +25,8 @@ FLAT_PCT = 10.0
 
 BASE = Path(__file__).resolve().parent.parent
 RAW = BASE / "Camels col/04_CAMELS_COL_Hydrometeorological_data/3_Hydrometeorological_data"
-PREVIA = next((p for p in [BASE / "salidas/clean_timeseries/clean_timeseries",
+PREVIA = next((p for p in [BASE / "datos_previos/clean_timeseries",
+                           BASE / "salidas/clean_timeseries/clean_timeseries",
                            BASE / "ACTIVIDADES/Proyecto final/Proyecto_CAMELS-COL/clean_timeseries"]
                if (p / "cleaning_report.csv").exists()), None)
 EXTERNAS = ["f_regime_mismatch", "f_nested_inconsistent", "f_delineation", "f_twin_mismatch"]

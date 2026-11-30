@@ -7,7 +7,7 @@ estimaciones, métricas y calidad por cuenca, y una **aplicación web (Streamlit
 ```
 app/
 ├── api/          FastAPI: estimaciones, métricas, volumen mensual, alertas, KPI y descarga (no sirve interfaz)
-├── web/          Streamlit: app.py aloja la página de la interfaz (interfaz/: HTML, CSS y JavaScript); app_nativa.py es un respaldo solo con controles de Streamlit
+├── web/          Streamlit: app.py aloja la página de la interfaz (interfaz/: HTML, CSS y JavaScript)
 ├── datos_app/    datos que lee la API (los genera exportar_datos_app.py; contrato en LEEME.md)
 ├── scripts/      exportar_datos_app.py: arma datos_app/ con lo que dejan los notebooks de modelado
 ├── tests/        pruebas de la API (con datos sintéticos que solo existen durante la prueba)
@@ -31,7 +31,7 @@ Tiene cuatro pestañas:
 Streamlit es la aplicación (`streamlit run app.py`, contenedor `web`): aloja la página de `web/interfaz/` y le inyecta la dirección de la API. La página se
 dibuja en el navegador (Bootstrap 5 para el aspecto, columna de filtros a la izquierda y cuatro pestañas: mapa y cuenca, comparar modelos, por qué falla y acerca del modelo; MapLibre para el mapa, ECharts para las gráficas; se elige la cuenca por región, por lista, por código o con clic en el mapa) y consulta la API directamente, por eso la API permite peticiones GET desde otro
 puerto (CORS). Muestra los **siete modelos** con su versión: Ridge (línea base), Random Forest, Gradient boosting y LSTM de Keras (v1), Gradient boosting con
-pesos (v2), y LSTM global y ajustado por región (v3). `app_nativa.py` es una versión hecha solo con controles de Streamlit y Plotly, sin relieve 3D.
+pesos (v2), y LSTM global y ajustado por región (v3).
 
 ## Estado
 

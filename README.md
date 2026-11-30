@@ -20,7 +20,7 @@ Caudal-COL es un producto de datos que estima el caudal medio diario de cuencas 
 
 ## Modelo final y resultados
 
-**Modelo final del producto: gradient boosting v1** (`salidas/modelos/modelo_final.joblib`). Es el más simple dentro del margen de 0,02 del mejor en validación espacial. La v2 y la v3 no mejoran de forma comprobada, pero la aplicación permite consultar también esas versiones.
+**Modelo final del producto: gradient boosting v1** (se genera en `salidas/modelos/modelo_final.joblib` al ejecutar el paso 7; la aplicación no lo carga, lee las estimaciones ya calculadas en `app/datos_app/`). Es el más simple dentro del margen de 0,02 del mejor en validación espacial. La v2 y la v3 no mejoran de forma comprobada, pero la aplicación permite consultar también esas versiones.
 
 | Versión | Modelo | P1: NSE / KGE (meta 0,70) | P2: NSE (meta 0,50) |
 |---|---|---|---|
@@ -118,7 +118,7 @@ Notas sobre la ejecución:
 - Los scripts guardan sus resultados en `salidas/`, y cada paso reutiliza lo que ya existe.
 - Los notebooks de modelado solo leen esos resultados, excepto `modelado_v2.ipynb`, que entrena.
 - Los scripts `codigo/crear_*.py` regeneran los notebooks de validación y modelado a partir de su contenido.
-- `aplicar_banderas.py` toma cuatro de sus seis banderas de `cleaning_report.csv`, la limpieza previa del equipo, que debe estar en `salidas/clean_timeseries/clean_timeseries/`.
+- `aplicar_banderas.py` toma cuatro de sus seis banderas de `cleaning_report.csv`, la limpieza previa del equipo, que viene incluida en `datos_previos/clean_timeseries/cleaning_report.csv`.
 - Los notebooks vienen ejecutados, con sus resultados en las salidas; no hace falta correr los pasos 7 a 12 para ver los resultados ni para usar la aplicación.
 
 ## Producto de datos

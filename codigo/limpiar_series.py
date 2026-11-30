@@ -30,7 +30,8 @@ SPIKE_RATIO = 10
 BASE = Path(__file__).resolve().parent.parent
 RAW = BASE / "Camels col/04_CAMELS_COL_Hydrometeorological_data/3_Hydrometeorological_data"
 OUT = BASE / "salidas/series_limpias"
-PREVIA = next((p for p in [BASE / "salidas/clean_timeseries/clean_timeseries",
+PREVIA = next((p for p in [BASE / "datos_previos/clean_timeseries",
+                           BASE / "salidas/clean_timeseries/clean_timeseries",
                            BASE / "ACTIVIDADES/Proyecto final/Proyecto_CAMELS-COL/clean_timeseries"]
                if (p / "cleaning_report.csv").exists()), None)
 
