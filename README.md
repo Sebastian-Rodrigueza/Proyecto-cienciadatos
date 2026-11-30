@@ -41,7 +41,7 @@ Las conclusiones del proyecto están en [conclusiones.md](conclusiones.md) y el 
 - Reporte ejecutivo de la entrega final (12 páginas): [documentos/Reporte_entrega_final.pdf](documentos/Reporte_entrega_final.pdf) (también en `.docx`). Incluye la primera entrega ajustada y los ítems 8 a 13; la bitácora completa está en [bitacora_stakeholders.md](bitacora_stakeholders.md).
 - Diapositivas de la sustentación (13, técnicas): [documentos/sustentacion/](documentos/sustentacion/).
 - Primera entrega: `proyecto fase 1 (v2).pdf`, `Caudal_COL_primera_entrega.pptx` y el video en `Link video`.
-- Video de la entrega final: pendiente de subir a YouTube.
+- Video de la entrega final: https://youtu.be/k_adBumFR-w
 
 ## Organización del repositorio
 
