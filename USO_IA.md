@@ -234,7 +234,39 @@ def ajustar(m, tr, cols, variante):
 
 ## Flujo de trabajo
 
-1. El equipo definió el problema, los objetivos, las preguntas (P1, P2 y P3) y las metas.
-2. La IA propuso y escribió código y textos; el equipo los probó, ajustó o descartó.
-3. Las cifras de los documentos salen de la ejecución de los notebooks y scripts del repositorio o de fuentes citadas, y se contrastaron con las salidas antes de incluirlas.
-4. La IA puede equivocarse: durante la revisión final se corrigieron cifras desactualizadas y definiciones imprecisas.
+### 1. División de responsabilidades
+
+- **El equipo decidió:** el problema y la organización de referencia, los objetivos, las preguntas P1, P2 y P3 con sus metas (NSE y KGE ≥ 0,70 con estación, NSE ≥ 0,50 sin estación, mejora ≥ 0,10 con intervalo de confianza que excluya cero), los KPIs de negocio, las banderas de descarte, el protocolo de validación y la elección del modelo final.
+- **La IA propuso y escribió:** código de preparación, validación y modelado, la aplicación, y los textos del reporte, la bitácora, las conclusiones, las diapositivas y el guion. No eligió el modelo final ni las metas.
+- **Cómo se trabajó:** Claude Code se usó como agente en el equipo: leyó el repositorio y los documentos de la entrega, escribió y ejecutó scripts y notebooks, lanzó entrenamientos largos en segundo plano y devolvió las salidas para que el equipo las revisara antes de seguir.
+
+### 2. Etapas técnicas con apoyo de IA
+
+1. **Datos y limpieza.** Reindexado de cada serie a calendario diario continuo, recálculo de la evapotranspiración con la ecuación de Hargreaves (FAO-56), marcado de días congelados (30 o más valores iguales) y de picos aislados (más de 10 veces el mayor de los dos días vecinos), y seis banderas de descarte. El resultado se comparó contra la limpieza previa del equipo hasta que coincidieron las 248 cuencas conservadas.
+2. **Preparación.** Caudal específico en mm/día, lluvia acumulada de 3 a 90 días, estacionalidad con dos armónicos, 53 atributos estáticos con logaritmo en los asimétricos y una tubería de preprocesamiento guardada, sin caudal de días anteriores como entrada para que el modelo sirva en cuencas sin estación.
+3. **Validación.** Partición cronológica 60/20/20 dentro de cada cuenca para P1 y validación cruzada espacial de cinco particiones por grupos de cuencas anidadas para P2, con verificación de las distribuciones (KS y PSI), prueba usada una sola vez y bootstrap pareado por conglomerados de cuencas anidadas para P3.
+4. **Modelado.** v1 con Ridge, Random Forest, gradient boosting y un LSTM en Keras (32 configuraciones de hiperparámetros); v2 con ocho variantes sobre el gradient boosting; v3 con un LSTM en PyTorch sobre GPU, preentrenado con todas las cuencas y ajustado por región. Las tres versiones usan los mismos folds y el mismo protocolo, y los entrenamientos largos corrieron en segundo plano con registro en vivo.
+5. **Evaluación.** NSE, KGE, RMSE y MAE por cuenca resumidos con la mediana, KPI 1 (error de volumen mensual), KPI 2 (recall y precisión sobre el percentil 95), y las gráficas vistas en el curso: matrices de confusión, residuos, gráfico Q-Q y pruebas entre modelos.
+6. **Producto.** API REST en FastAPI, aplicación en Streamlit con una página HTML, contenedores Docker y seis pruebas automáticas de la API.
+7. **Documentos.** Reporte ejecutivo, bitácora, conclusiones, diapositivas y guion, con las cifras tomadas de las salidas de los modelos.
+
+### 3. Verificación
+
+- **Cifras:** las de los documentos se tomaron de las salidas de los notebooks y scripts del repositorio (`kpis.csv`, `p3_bootstrap_pareado.csv`, `nse_por_region_ic.csv`, entre otras) o de fuentes citadas, y se recalcularon de forma independiente a partir de las estimaciones por cuenca cuando un número se iba a citar en las conclusiones.
+- **Código:** la API y la aplicación se probaron en local; las seis pruebas pasan y cada consulta responde en unos 0,2 s. Las diapositivas se validaron con el verificador de PowerPoint y se revisaron renderizadas, una por una. Las imágenes de Docker no se han construido ni probado.
+- **Reproducibilidad:** los scripts guardan sus resultados en `salidas/`, usan semillas fijas, y los pasos se ejecutan en el orden indicado en el README.
+
+### 4. Errores de la IA detectados y corregidos
+
+- Una diapositiva decía que la API tenía 11 rutas; tiene 15.
+- La mejora de la v2 sobre la v1 sin estación estaba en 0,007; la mediana de las diferencias por cuenca es 0,006.
+- Las conclusiones decían que el NSE crece con el área (ρ = 0,51) sin aclarar que vale solo con estación; sin estación es 0,30.
+- La precisión mediana de crecientes de 0,50 parecía cumplir la meta, pero 12 cuencas tienen precisión 1 y 17 tienen precisión 0; sumando las cuencas, la precisión es 0,48 con estación y 0,31 sin estación.
+- Las crecientes "al 73 % de lo observado" correspondían al caudal superado el 1 % del tiempo, no a los días sobre el percentil 95 (59 %); se dejaron las dos definiciones.
+- Una versión de la declaración de uso de IA omitía el código de los modelos y la aplicación, y fue completada.
+
+### 5. Límites
+
+- La explicación de por qué el modelo no cumple las metas (información de entrada insuficiente: lluvia satelital y ausencia de caudal pasado) es la más consistente con la evidencia, pero no está demostrada: falta el experimento de control con el caudal del día anterior.
+- La IA puede equivocarse y redactar con más seguridad de la que tienen los datos; por eso cada cifra y cada afirmación se contrasta con las salidas antes de incluirla.
+- Las decisiones de alcance, de metas y de modelo final son del equipo.
