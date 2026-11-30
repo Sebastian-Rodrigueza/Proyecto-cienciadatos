@@ -23,3 +23,7 @@ salidas/fig_eda.png
 mockup_producto.py
 salidas/
 referencias/
+
+# Pruebas y entornos locales
+.pytest_cache/
+.venv*/

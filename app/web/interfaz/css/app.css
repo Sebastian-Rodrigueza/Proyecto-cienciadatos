@@ -1,0 +1,52 @@
+/* Estilos propios mínimos: lo demás lo pone Bootstrap 5. Aquí solo van el mapa, las gráficas y algunos colores. */
+:root { --bs-primary: #1f5fa8; --bs-primary-rgb: 31, 95, 168; --bs-link-color: #1f5fa8; --naranja: #d9622b; --naranja-f: #fde9de; }
+[hidden] { display: none !important; }
+body { font-size: .95rem; }
+.vista { display: none; } .vista.on { display: block; }
+.btn-primary { --bs-btn-bg: #1f5fa8; --bs-btn-border-color: #1f5fa8; --bs-btn-hover-bg: #194f8c; --bs-btn-hover-border-color: #194f8c; }
+.nav-pills { --bs-nav-pills-link-active-bg: #1f5fa8; }
+.btn-outline-secondary.active, .btn-outline-dark.active { color: #fff; }
+
+/* colores que Bootstrap no trae */
+.text-bg-orange { color: #fff !important; background-color: var(--naranja) !important; }
+.alert-orange { --bs-alert-color: #7a3410; --bs-alert-bg: var(--naranja-f); --bs-alert-border-color: #f5c9b0; }
+
+/* mapa */
+.mapa-caja { position: relative; border-radius: .5rem; overflow: hidden; min-height: 560px; background: #cdd6dd; }
+#mapa { position: absolute; inset: 0; }
+.mapa-ctl { position: absolute; top: 10px; left: 10px; z-index: 2; background: rgba(255, 255, 255, .94); border-radius: .5rem; padding: 10px 12px; box-shadow: 0 1px 6px rgba(0, 0, 0, .25); }
+.mapa-vacio { position: absolute; inset: 0; display: grid; place-items: center; color: #3a4350; background: rgba(230, 234, 238, .85); }
+.leyenda { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding-top: .75rem; }
+.leyenda span { display: inline-flex; align-items: center; gap: 6px; } .leyenda i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.leyenda .escala { width: 150px; height: 10px; border-radius: 5px; background: linear-gradient(90deg, #b42318, #f0c24b 55%, #12805c); }
+.leyenda .der { margin-left: auto; font-weight: 600; color: #212529; }
+.maplibregl-popup-content { border-radius: .5rem; padding: 8px 10px; font-size: 12.5px; }
+
+/* resultado */
+.resultado { border-left: 5px solid #adb5bd; }
+.resultado.alta { border-left-color: #198754; } .resultado.media { border-left-color: #ffc107; } .resultado.baja { border-left-color: var(--naranja); } .resultado.muybaja { border-left-color: #dc3545; }
+
+/* gráficas */
+.graf { width: 100%; height: 320px; } .graf.alto { height: 460px; } .graf.medio { height: 300px; }
+.leyenda-serie { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 6px; } .leyenda-serie span { display: inline-flex; align-items: center; gap: 6px; }
+.l { display: inline-block; width: 22px; height: 0; border-top: 2px solid; } .l.obs { border-color: #111; } .l.est { border-color: #1f5fa8; border-top-style: dashed; }
+.l.p95 { border-color: #555; border-top-style: dotted; } .l.lluvia { height: 9px; width: 9px; border: 0; background: #8db7ea; }
+.pt { width: 10px; height: 10px; border-radius: 50%; background: #e0302b; display: inline-block; }
+
+/* barras con la meta marcada */
+.meta-tick { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #212529; }
+table tr.clic { cursor: pointer; } table tr.mejor-fila td { font-weight: 600; }
+td.mejor { color: #146c43; font-weight: 700; }
+tr.meta-fila td { color: #664d03; background: #fff3cd; font-weight: 600; white-space: nowrap; }
+
+/* dentro de Streamlit */
+body.incrustada .pie { display: none; }
+
+/* disposición: columna de filtros a la izquierda y contenido a todo el ancho */
+.layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 16px; padding: 16px 24px; }
+.lateral { position: sticky; top: 72px; align-self: start; max-height: calc(100vh - 88px); overflow-y: auto; }
+body.incrustada .lateral { position: static; max-height: none; }
+@media (max-width: 991px) { .layout { grid-template-columns: 1fr; } .lateral { position: static; max-height: none; } }
+.kpi-v { font-size: 2rem; font-weight: 700; line-height: 1.2; margin: .4rem 0; }
+.graf { height: 340px; }
+.prosa { max-width: none; }

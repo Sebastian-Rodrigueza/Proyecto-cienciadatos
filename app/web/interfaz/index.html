@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="es" data-bs-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Caudal-COL · Caudal diario estimado en cuencas de Colombia</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.css" rel="stylesheet">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body class="bg-body-tertiary">
+
+<nav class="navbar bg-white border-bottom sticky-top">
+  <div class="container-fluid px-4">
+    <span class="navbar-brand fw-semibold mb-0">Caudal-COL<small class="text-secondary fw-normal ms-3 d-none d-lg-inline">Estimador de caudal medio diario para cuencas de Colombia</small></span>
+    <ul class="nav nav-pills" role="tablist">
+      <li class="nav-item"><button class="nav-link tab active" data-vista="cuenca" role="tab">Mapa y cuenca</button></li>
+      <li class="nav-item"><button class="nav-link tab" data-vista="modelos" role="tab">Comparar modelos</button></li>
+      <li class="nav-item"><button class="nav-link tab" data-vista="diagnostico" role="tab">Por qué falla</button></li>
+      <li class="nav-item"><button class="nav-link tab" data-vista="metodo" role="tab">Acerca del modelo</button></li>
+    </ul>
+  </div>
+</nav>
+
+<div class="container-fluid px-4 mt-3" id="banner-caja"><div id="banner" class="alert alert-warning mb-0" hidden></div></div>
+
+<!-- ===================== VISTA: MAPA Y CUENCA ===================== -->
+<main id="v-cuenca" class="vista on">
+  <div class="layout">
+    <aside class="lateral">
+      <div class="card shadow-sm mb-3"><div class="card-body">
+        <h2 class="h5 mb-3">Filtros</h2>
+        <div class="mb-3"><label class="form-label small mb-1" for="f-region">Región</label><select id="f-region" class="form-select"></select></div>
+        <div class="mb-3"><label class="form-label small mb-1" for="f-cuenca">Cuenca</label><select id="f-cuenca" class="form-select"></select></div>
+        <div class="mb-3"><label class="form-label small mb-1" for="f-codigo">O escriba el código</label>
+          <input id="f-codigo" class="form-control" list="lista-codigos" placeholder="Ej. 23197700" autocomplete="off" inputmode="numeric"><datalist id="lista-codigos"></datalist></div>
+        <div class="mb-3"><label class="form-label small mb-1" for="f-modelo">Modelo</label><select id="f-modelo" class="form-select"></select></div>
+        <div class="mb-3"><label class="form-label small mb-1" for="d-fecha">Día</label><input type="date" id="d-fecha" class="form-control"></div>
+        <div class="form-check form-switch mb-1" title="Usa la estimación hecha dejando la cuenca fuera del entrenamiento: la que corresponde a una cuenca sin estación">
+          <input class="form-check-input" type="checkbox" role="switch" id="f-noaforada" checked>
+          <label class="form-check-label" for="f-noaforada">Ver como cuenca sin estación</label>
+        </div>
+        <div class="small text-secondary mb-3" id="f-evaluacion"></div>
+        <button id="b-csv" class="btn btn-dark w-100" type="button">Descargar serie (CSV)</button>
+      </div></div>
+      <div class="card shadow-sm"><div class="card-body">
+        <h2 class="h5 mb-2">Calidad del registro</h2>
+        <div id="calidad" class="mb-3"></div>
+        <div id="aviso" class="alert alert-secondary mb-0 small"></div>
+      </div></div>
+    </aside>
+
+    <div class="contenido">
+      <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2 py-2 mb-3" role="alert">
+        <span><b>Antes de usar un valor:</b> el modelo no alcanza las metas de eficiencia (NSE mediano de 0,22 frente a 0,50 en cuencas sin estación). Mire siempre la confianza de la cuenca.</span>
+        <button class="btn btn-sm btn-outline-dark ms-auto" type="button" data-ir="diagnostico">Ver por qué falla</button>
+      </div>
+
+      <div class="row g-3 mb-3">
+        <div class="col-xl-6">
+          <div class="card shadow-sm h-100">
+            <div class="card-body d-flex flex-column">
+              <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                <div><h2 class="h5 mb-0">Mapa de cuencas</h2><div class="small text-secondary">Haga clic en una cuenca (o en su punto) para ver su caudal.</div></div>
+                <div class="btn-group btn-group-sm" id="seg-color" role="group"><button type="button" class="btn btn-outline-secondary active" data-color="region">Por región</button><button type="button" class="btn btn-outline-secondary" data-color="nse">Por NSE</button></div>
+              </div>
+              <div class="mapa-caja flex-grow-1">
+                <div id="mapa"></div>
+                <div class="mapa-ctl">
+                  <div class="btn-group btn-group-sm" id="seg-base" role="group"><button type="button" class="btn btn-outline-dark active" data-base="satelite">Satélite</button><button type="button" class="btn btn-outline-dark" data-base="topo">Topográfico</button><button type="button" class="btn btn-outline-dark" data-base="claro">Claro</button></div>
+                  <div class="form-check form-switch mb-0 mt-2"><input class="form-check-input" type="checkbox" role="switch" id="c-relieve" checked><label class="form-check-label small" for="c-relieve">Relieve 3D</label></div>
+                  <div class="d-flex align-items-center gap-2 small text-secondary mt-1"><span>Exageración</span><input type="range" class="form-range" id="c-exag" min="1" max="4" step="0.1" value="1.8" style="width:100px"><b id="c-exag-v" class="text-body">1,8×</b></div>
+                </div>
+                <div id="mapa-vacio" class="mapa-vacio" hidden>El mapa mostrará las cuencas cuando haya datos.</div>
+              </div>
+              <div class="leyenda small text-secondary" id="leyenda"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-xl-6 d-flex flex-column gap-3">
+          <div class="card shadow-sm resultado" id="resultado">
+            <div class="card-body">
+              <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                <div><div class="small text-secondary text-uppercase">Cuenca</div><h2 class="h3 mb-0" id="r-codigo">—</h2><div class="text-secondary" id="r-sub">Elija una cuenca</div></div>
+                <span id="r-conf" class="badge rounded-pill text-bg-secondary">sin cuenca</span>
+              </div>
+              <div class="row g-3 align-items-stretch">
+                <div class="col-md-6"><div class="bg-body-secondary rounded p-3 h-100">
+                  <div class="small text-secondary">Caudal estimado el <b class="text-body" id="r-fecha">—</b></div>
+                  <div class="d-flex align-items-baseline gap-2"><span class="display-5 fw-bold text-primary" id="r-q">x,xx</span><span class="fs-5 text-secondary" id="r-u">m³/s</span></div>
+                  <div class="small text-secondary" id="r-mm"></div>
+                </div></div>
+                <div class="col-md-6"><div class="row g-2 h-100">
+                  <div class="col-6"><div class="border rounded p-2 h-100"><div class="small text-secondary" id="r-obs-et">Caudal medido</div><div class="fs-6 fw-semibold" id="r-obs">—</div></div></div>
+                  <div class="col-6"><div class="border rounded p-2 h-100"><div class="small text-secondary">Diferencia</div><div class="fs-6 fw-semibold" id="r-dif">—</div></div></div>
+                  <div class="col-12 d-flex flex-wrap gap-2 align-items-center"><span id="r-nivel" class="badge rounded-pill text-bg-secondary">—</span><span id="r-alerta" class="badge rounded-pill text-bg-danger" hidden>Alerta de creciente</span></div>
+                </div></div>
+              </div>
+              <div class="alert alert-secondary mb-0 mt-3 small" id="r-confbloque"><b>Qué tan confiable es</b><br>Aparecerá cuando haya una cuenca seleccionada.</div>
+            </div>
+          </div>
+          <div class="row g-3 flex-grow-1">
+            <div class="col-sm-6"><div class="card shadow-sm h-100 kpi"><div class="card-body"><div class="small text-secondary">Error de volumen mensual</div><div class="kpi-v" id="k-evm">x,xx</div><div class="small text-secondary" id="k-evm-s">KPI 1 · meta ≤ 15 %</div></div></div></div>
+            <div class="col-sm-6"><div class="card shadow-sm h-100 kpi"><div class="card-body"><div class="small text-secondary">Crecientes detectadas</div><div class="kpi-v" id="k-rec">x,xx</div><div class="small text-secondary" id="k-rec-s">KPI 2 · recall; precisión x,xx</div></div></div></div>
+            <div class="col-sm-6"><div class="card shadow-sm h-100 kpi"><div class="card-body"><div class="small text-secondary">Eficiencia: NSE · KGE</div><div class="kpi-v" id="k-nse">x,xx</div><div class="small text-secondary" id="k-nse-s">modelo · meta ≥ 0,70</div></div></div></div>
+            <div class="col-sm-6"><div class="card shadow-sm h-100 kpi"><div class="card-body"><div class="small text-secondary">Error: RMSE · MAE</div><div class="kpi-v" id="k-rmse">x,xx</div><div class="small text-secondary" id="k-rmse-s">modelo · mm/día</div></div></div></div>
+          </div>
+        </div>
+      </div>
+
+    <div class="card shadow-sm mb-3" id="c-serie">
+      <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+          <div><h2 class="h5 mb-0">Caudal día a día</h2><div class="small text-secondary">La línea azul es lo que estima el modelo; la negra, lo que midió la estación. Arrastre la barra de abajo para cambiar el periodo y haga clic en la gráfica para elegir un día.</div></div>
+          <div class="btn-group btn-group-sm" id="seg-unidad" role="group"><button type="button" class="btn btn-outline-secondary active" data-u="m3s">m³/s</button><button type="button" class="btn btn-outline-secondary" data-u="mm">mm/día</button></div>
+        </div>
+        <div class="leyenda-serie small text-secondary">
+          <span><i class="l obs"></i>Medido</span><span><i class="l est"></i><b id="ley-modelo">Estimado</b></span><span><i class="l p95"></i>Umbral de creciente (percentil 95)</span><span><i class="pt"></i>Días de alerta</span><span><i class="l lluvia"></i>Lluvia</span>
+        </div>
+        <div id="graf-serie" class="graf alto"></div>
+      </div>
+    </div>
+
+    <div class="card shadow-sm mb-3" id="c-como">
+      <div class="card-body">
+        <h2 class="h5 mb-0">¿Cómo se estima este caudal?</h2>
+        <div class="small text-secondary mb-3">El modelo no mira el río: solo sabe cuánta agua cayó y cómo es la cuenca. Con eso aprendió, en otras cuencas, cuánto suele salir por el cauce.</div>
+        <div class="row g-3 align-items-stretch text-center">
+          <div class="col-md-3"><div class="border rounded p-3 h-100"><div class="small text-secondary">1 · Lo que entra</div><div class="fw-semibold mb-1">El clima del día</div>
+            <div class="small text-start">Lluvia ese día: <b id="e-p">x,xx</b> mm<br>Lluvia de los 30 días previos: <b id="e-p30">x,xx</b> mm<br>Más temperatura, evaporación y época del año</div></div></div>
+          <div class="col-md-3"><div class="border rounded p-3 h-100"><div class="small text-secondary">2 · Y cómo es la cuenca</div><div class="fw-semibold mb-1">Sus 53 atributos</div>
+            <div class="small text-start">Área: <b id="e-a">x,xx</b> km²<br>Región: <b id="e-r">—</b><br>Pendiente, suelo, vegetación, elevación…</div></div></div>
+          <div class="col-md-3"><div class="border rounded p-3 h-100 bg-body-tertiary"><div class="small text-secondary">3 · El modelo</div><div class="fw-semibold mb-1" id="e-mod">—</div>
+            <div class="small text-start" id="e-mod-d">Aprendió de las demás cuencas la relación entre lluvia, características y caudal.</div></div></div>
+          <div class="col-md-3"><div class="border rounded p-3 h-100 border-primary"><div class="small text-secondary">4 · Lo que sale</div><div class="fw-semibold mb-1">Caudal del día</div>
+            <div class="small text-start"><b id="e-q">x,xx</b> mm/día × <b id="e-a2">x,xx</b> km² ÷ 86,4 = <b id="e-qm">x,xx</b> m³/s</div></div></div>
+        </div>
+        <p class="small text-secondary mt-3 mb-3">El caudal de ayer <b>no</b> entra al modelo. Por eso sirve donde no hay estación, pero también por eso no adivina las crecientes que la lluvia satelital no registró.</p>
+        <h3 class="h6 mb-0">Medido contra estimado</h3>
+        <div class="small text-secondary mb-2">Cada punto es un día. Si el modelo acertara, todos caerían sobre la diagonal; los puntos bajo ella son días en que estimó menos de lo que pasó.</div>
+        <div id="graf-disp" class="graf medio"></div>
+      </div>
+    </div>
+
+    <div class="row g-3 mb-3">
+      <div class="col-lg-6">
+        <div class="card shadow-sm h-100" id="c-volumen"><div class="card-body">
+          <div class="d-flex justify-content-between align-items-start gap-2 mb-2"><div><h2 class="h5 mb-0">Volumen mensual</h2><div class="small text-secondary">Cuánta agua pasó cada mes, estimada y medida.</div></div><span id="v-chip" class="badge rounded-pill text-bg-secondary">—</span></div>
+          <p id="v-texto" class="mb-2">—</p>
+          <div id="graf-volumen" class="graf medio"></div>
+        </div></div>
+      </div>
+      <div class="col-lg-6">
+        <div class="card shadow-sm h-100" id="c-crecientes"><div class="card-body">
+          <div class="d-flex justify-content-between align-items-start gap-2 mb-2"><div><h2 class="h5 mb-0">Días de alerta de creciente</h2><div class="small text-secondary">Una creciente es un día con caudal sobre el percentil 95 de la cuenca.</div></div><span id="c-chip" class="badge rounded-pill text-bg-secondary">—</span></div>
+          <div id="c-cifras"></div>
+          <p id="c-texto" class="mb-2">—</p>
+          <div id="c-barras"></div>
+        </div></div>
+      </div>
+    </div>
+
+    <div class="card shadow-sm mb-3" id="c-metricas">
+      <div class="card-body">
+        <h2 class="h5 mb-0">Qué tan bien funciona en esta cuenca</h2>
+        <div class="small text-secondary mb-3">Se mira por separado qué tanto sigue la forma del caudal (eficiencia) y cuánto se equivoca (error).</div>
+        <div class="row g-4">
+          <div class="col-lg-3"><h3 class="h6 mb-0">Eficiencia</h3><div class="small text-secondary mb-1">¿sigue la forma del caudal?</div><div id="m-efic"></div></div>
+          <div class="col-lg-3"><h3 class="h6 mb-0">Error</h3><div class="small text-secondary mb-1">¿cuánto se equivoca?</div><div id="m-error"></div></div>
+          <div class="col-lg-6"><h3 class="h6 mb-0">Los siete modelos en esta cuenca</h3><div class="small text-secondary mb-1">Clic en una fila para cambiar de modelo.</div><div id="m-comparar"></div></div>
+        </div>
+      </div>
+    </div>
+
+    </div>
+  </div>
+</main>
+
+<!-- ===================== VISTA: COMPARAR MODELOS ===================== -->
+<main id="v-modelos" class="vista">
+  <div class="container-fluid px-4 py-4">
+    <h1 class="h3 mb-1">Comparar modelos</h1>
+    <p class="text-secondary">Medianas entre las 248 cuencas. Las metas son las comprometidas en la propuesta. Para una cuenca sin estación vale la evaluación con la cuenca fuera del entrenamiento.</p>
+    <div class="btn-group mb-3" id="seg-como" role="group"><button type="button" class="btn btn-outline-secondary active" data-como="no_vista">Cuencas sin estación (no vistas)</button><button type="button" class="btn btn-outline-secondary" data-como="vista">Cuencas con estación (vistas)</button></div>
+    <div class="row row-cols-1 row-cols-md-3 row-cols-xl-5 g-3 mb-3" id="kpis-globales"></div>
+    <div class="row g-3 mb-3">
+      <div class="col-lg-6"><div class="card shadow-sm h-100"><div class="card-body"><h2 class="h5 mb-0">Resumen por modelo</h2><div class="small text-secondary mb-2">Medianas entre cuencas. En verde, el mejor modelo de cada columna.</div><div id="tabla-modelos"></div></div></div></div>
+      <div class="col-lg-6"><div class="card shadow-sm h-100"><div class="card-body"><h2 class="h5 mb-0">Distribución del NSE entre cuencas</h2><div class="small text-secondary mb-2">Fracción acumulada de cuencas con NSE menor o igual a cada valor. Más a la derecha es mejor.</div><div id="graf-ecdf" class="graf"></div></div></div></div>
+    </div>
+    <div class="row g-3 mb-3">
+      <div class="col-lg-6"><div class="card shadow-sm h-100"><div class="card-body"><h2 class="h5 mb-0">Diagrama de caja del NSE</h2><div class="small text-secondary mb-2">La caja guarda el 50 % central de las cuencas, la raya es la mediana y los bigotes llegan a 1,5 veces la caja; los puntos son cuencas atípicas.</div><div id="graf-caja" class="graf"></div></div></div></div>
+      <div class="col-lg-6"><div class="card shadow-sm h-100"><div class="card-body"><h2 class="h5 mb-0" id="t-par">Cuenca por cuenca: modelo contra Ridge</h2><div class="small text-secondary mb-2">Cada punto es una cuenca. Sobre la diagonal, el modelo mejora a la regresión lineal; bajo ella, empeora.</div><div id="graf-par" class="graf"></div></div></div></div>
+    </div>
+    <div class="card shadow-sm"><div class="card-body"><h2 class="h5 mb-0" id="t-region">NSE por región</h2><div class="small text-secondary mb-2">Cada punto es una cuenca; la raya es la mediana de la región. Pase el cursor para ver la cuenca.</div><div id="graf-region" class="graf medio"></div></div></div>
+  </div>
+</main>
+
+<!-- ===================== VISTA: POR QUÉ FALLA ===================== -->
+<main id="v-diagnostico" class="vista">
+  <div class="container-fluid px-4 py-4">
+    <h1 class="h3 mb-1">Por qué el modelo no cumple las metas</h1>
+    <p class="text-secondary">Diagnóstico del modelo elegido en la columna de filtros. Cada gráfica muestra una causa con las 248 cuencas.</p>
+    <div class="btn-group mb-3" id="seg-diag" role="group"><button type="button" class="btn btn-outline-secondary active" data-como="no_vista">Cuencas sin estación (no vistas)</button><button type="button" class="btn btn-outline-secondary" data-como="vista">Cuencas con estación (vistas)</button></div>
+    <span class="ms-2 small text-secondary" id="d-modelo"></span>
+
+    <div class="alert alert-danger" id="d-resumen" role="alert">Cargando el diagnóstico…</div>
+
+    <div class="row g-3 mb-3">
+      <div class="col-xl-4"><div class="card shadow-sm h-100"><div class="card-body"><h2 class="h5 mb-0">1 · Acierta el momento, falla el tamaño</h2><div class="small text-secondary mb-2">Componentes del KGE por cuenca. El valor ideal es 1 (línea punteada): r mide si sube y baja a tiempo, α si la variabilidad es la correcta y β si el volumen total es el correcto.</div><div id="graf-kge" class="graf"></div></div></div></div>
+      <div class="col-xl-4"><div class="card shadow-sm h-100"><div class="card-body"><h2 class="h5 mb-0">2 · Subestima las crecientes y sobrestima el estiaje</h2><div class="small text-secondary mb-2">Cociente estimado/medido en los días de creciente (sobre el p95) y de caudal bajo (bajo el p25). Cada punto es una cuenca; 1 sería acertar.</div><div id="graf-extremos" class="graf"></div></div></div></div>
+      <div class="col-xl-4"><div class="card shadow-sm h-100"><div class="card-body"><h2 class="h5 mb-0">3 · La lluvia explica solo una parte</h2><div class="small text-secondary mb-2">Correlación entre el caudal medido y la lluvia acumulada de 30 días en cada cuenca. Si fuera 1, la lluvia bastaría; con valores bajos ningún modelo que solo use clima puede acertar.</div><div id="graf-lluvia" class="graf"></div></div></div></div>
+    </div>
+
+    <div class="row g-3 mb-3">
+      <div class="col-xl-4"><div class="card shadow-sm h-100"><div class="card-body"><h2 class="h5 mb-0">4 · Matriz de confusión de las crecientes</h2><div class="small text-secondary mb-2">Todos los días de todas las cuencas: creciente es el caudal sobre el p95 de la cuenca; alerta, que el modelo estime sobre ese umbral.</div><div id="graf-conf" class="graf"></div><p class="small mb-0" id="d-conf"></p></div></div></div>
+      <div class="col-xl-4"><div class="card shadow-sm h-100"><div class="card-body"><h2 class="h5 mb-0">5 · ¿Falla más según el tamaño de la cuenca?</h2><div class="small text-secondary mb-2">NSE contra el área (escala logarítmica). Cada punto es una cuenca, con el color de su región.</div><div id="graf-area" class="graf"></div></div></div></div>
+      <div class="col-xl-4"><div class="card shadow-sm h-100"><div class="card-body"><h2 class="h5 mb-0">6 · ¿Y según la calidad del registro?</h2><div class="small text-secondary mb-2">NSE por cobertura del registro de caudal (días válidos sobre el periodo). Si una cobertura baja no empeorara el NSE, el problema no sería la medición.</div><div id="graf-cobertura" class="graf"></div></div></div></div>
+    </div>
+
+    <div class="row g-3 mb-3">
+      <div class="col-xl-7"><div class="card shadow-sm h-100"><div class="card-body"><h2 class="h5 mb-0">Las 15 cuencas donde peor funciona</h2><div class="small text-secondary mb-2">Clic en una fila para verla en el mapa. Un α muy alto es una cuenca donde el modelo estima mucho más caudal del que se midió.</div><div id="d-peores"></div></div></div></div>
+      <div class="col-xl-5"><div class="card shadow-sm h-100"><div class="card-body prosa">
+        <h2 class="h5">Qué concluir</h2>
+        <p><b>El problema principal:</b> el modelo estima el caudal solo con lluvia, temperatura y características de la cuenca. No conoce el caudal de los días anteriores, las represas, los trasvases ni el riego, que mueven el caudal real. Para una cuenca sin estación no hay otra información, y es justo el caso de uso.</p>
+        <ul>
+          <li><b>Lo que muestran los datos:</b> sigue la forma del caudal (r), pero lo aplana: subestima los picos y sobrestima los estiajes.</li>
+          <li><b>Lo que muestran los datos:</b> ni el caudal real sigue bien a la lluvia en muchas cuencas; ahí la lluvia satelital no basta.</li>
+          <li><b>Hipótesis por probar:</b> las cuencas con α muy alto pueden estar intervenidas por el ser humano; habría que cruzarlas con un inventario de embalses y captaciones.</li>
+          <li><b>Para mejorar:</b> lluvia de estaciones en tierra en lugar de satelital, información de obras hidráulicas y, donde exista estación, usar el caudal reciente.</li>
+        </ul>
+      </div></div></div>
+    </div>
+  </div>
+</main>
+
+<!-- ===================== VISTA: MÉTODO ===================== -->
+<main id="v-metodo" class="vista">
+  <div class="container-fluid px-4 py-4">
+    <h1 class="h3 mb-3">Acerca del modelo</h1>
+    <div class="card shadow-sm prosa"><div class="card-body p-4">
+      <h2 class="h6">Qué se estima</h2>
+      <p>El <b>caudal específico diario</b> q [mm/día] = Q · 86,4 / área, de 248 cuencas de CAMELS-COL (Colombia). Se expresa también en m³/s con Q = q · área / 86,4. <b>El modelo no recibe caudal observado como entrada</b>, ni nada derivado de él: debe poder estimar donde no hay estación.</p>
+      <h2 class="h6 mt-4">Qué entra al modelo</h2>
+      <p>Lluvia, temperatura, evapotranspiración potencial y estacionalidad diarias, acumulados de lluvia de 3 a 90 días y 53 atributos físicos de la cuenca. Los modelos de árboles (Random Forest y Gradient boosting) y la regresión lineal (Ridge) usan acumulados; el LSTM usa ventanas de 365 días.</p>
+      <h2 class="h6 mt-4">Versiones de los modelos</h2>
+      <ul>
+        <li><b>v1:</b> Ridge (línea base), Random Forest, Gradient boosting y un LSTM de Keras, con los datos tal como salen de la preparación.</li>
+        <li><b>v2:</b> Gradient boosting con pesos por cuenca, tras probar ocho cambios de objetivo, variables, capacidad y región; ninguno mueve el resultado.</li>
+        <li><b>v3:</b> LSTM entrenado en GPU y preentrenado con todas las cuencas, en dos formas: global y ajustado por región.</li>
+      </ul>
+      <h2 class="h6 mt-4">Cómo se evalúa</h2>
+      <ul>
+        <li><b>Cuencas con estación:</b> el último 20 % de los días de cada cuenca queda fuera del entrenamiento (partición cronológica 60/20/20 por cuenca).</li>
+        <li><b>Cuencas sin estación:</b> validación cruzada espacial de 5 particiones; la cuenca evaluada nunca estuvo en el entrenamiento y las cuencas anidadas van juntas.</li>
+        <li><b>Métricas:</b> eficiencia (NSE, KGE) y error (RMSE, MAE en mm/día), siempre por cuenca y resumidas con la mediana.</li>
+      </ul>
+      <h2 class="h6 mt-4">Metas y qué tan lejos están</h2>
+      <div id="metas-tabla"></div>
+      <h2 class="h6 mt-4">Límites que conviene tener presentes</h2>
+      <ul>
+        <li>Las metas absolutas de NSE y KGE no se cumplen con estos datos; en las cuencas donde el caudal no responde a la lluvia (intervención humana, lluvia satelital que no representa la cuenca) ningún modelo basado solo en el clima puede acertar.</li>
+        <li>Los picos se subestiman y los estiajes se sobrestiman: la serie estimada es más plana que la observada.</li>
+        <li>Con pocas cuencas (Amazonas, Pacífico) la mediana regional es frágil.</li>
+        <li>El valor esperado de la detección de crecientes y el costo por cuenca cubierta dependen de costos que aún se validan con el sector.</li>
+      </ul>
+      <h2 class="h6 mt-4">Fuentes y licencias</h2>
+      <p class="mb-0">CAMELS-COL v3 (CC BY 4.0). Lluvia CHIRPS (dominio público). Temperatura y evapotranspiración MSWX (CC BY-NC 4.0): uso académico; una adopción comercial requiere autorización o sustituir esa fuente.</p>
+    </div></div>
+  </div>
+</main>
+
+<footer class="pie container-fluid px-4 small text-secondary py-3">Caudal-COL · MINE-4101 Ciencia de Datos Aplicada · CAMELS-COL v3 · Las estimaciones no sustituyen la medición en campo.</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

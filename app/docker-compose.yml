@@ -1,0 +1,28 @@
+# Caudal-COL: API (FastAPI) + interfaz web (Streamlit). Desde esta carpeta: docker compose up --build
+services:
+  api:
+    build: ./api
+    image: caudal-col-api:0.1.0
+    environment:
+      ENV: prod
+      DATOS_APP: /datos_app
+    volumes:
+      - ./datos_app:/datos_app:ro        # los datos no van dentro de la imagen
+    ports:
+      - "8000:8000"                      # documentación de la API en http://localhost:8000/docs
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/salud"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  web:
+    build: ./web
+    image: caudal-col-web:0.1.0
+    environment:
+      API_PUBLICA: http://localhost:8000      # la página consulta la API desde el navegador del usuario
+    ports:
+      - "8501:8501"                      # interfaz en http://localhost:8501
+    depends_on:
+      api:
+        condition: service_healthy
