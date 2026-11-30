@@ -38,7 +38,7 @@ Las conclusiones del proyecto están en [conclusiones.md](conclusiones.md) y el 
 
 ## Reporte y sustentación
 
-- Reporte ejecutivo de la entrega final (12 páginas): [documentos/Reporte_entrega_final.pdf](documentos/Reporte_entrega_final.pdf) (también en `.docx`). Incluye la primera entrega ajustada, los ítems 8 a 13 y la bitácora del stakeholder.
+- Reporte ejecutivo de la entrega final (12 páginas): [documentos/Reporte_entrega_final.pdf](documentos/Reporte_entrega_final.pdf) (también en `.docx`). Incluye la primera entrega ajustada y los ítems 8 a 13; la bitácora completa está en [bitacora_stakeholders.md](bitacora_stakeholders.md).
 - Diapositivas de la sustentación (13, técnicas) y guion por orador de 10 minutos: [documentos/sustentacion/](documentos/sustentacion/).
 - Primera entrega: `proyecto fase 1 (v2).pdf`, `Caudal_COL_primera_entrega.pptx` y el video en `Link video`.
 - Video de la entrega final: pendiente de subir a YouTube.
@@ -65,6 +65,7 @@ Las conclusiones del proyecto están en [conclusiones.md](conclusiones.md) y el 
 | `notebooks/modelado_v2.ipynb`, `notebooks/modelado_v3.ipynb` | Ítem 10, v2 y v3: mejoras probadas y comparación con la v1 |
 | `app/` | Ítem 11: API REST (FastAPI), aplicación web (Streamlit), Docker, pruebas y los datos que consume (`app/datos_app/`) |
 | `documentos/` | Reporte ejecutivo de la entrega final; `documentos/sustentacion/`: diapositivas y guion |
+| `bitacora_stakeholders.md` | Ítem 12: interacciones con el stakeholder y su efecto en el enfoque analítico |
 | `conclusiones.md` | Ítem 13: conclusiones |
 | `explicacion_limpieza_y_preparacion.txt` | Resumen de la limpieza y la preparación para el equipo |
 | `salidas/` | Resultados generados: series limpias, particiones y modelos (no se versionan) |
