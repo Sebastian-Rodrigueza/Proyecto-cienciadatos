@@ -16,62 +16,78 @@ Claude Code (Anthropic), usado como asistente desde la terminal y VS Code. Escri
 
 ## Prompts más relevantes
 
-Los cuatro de mayor dificultad técnica, cada uno con un fragmento del código que generó la IA.
+Los cuatro prompts más extensos y de mayor complejidad, con un fragmento del código que generó la IA en cada caso. Están transcritos con la ortografía corregida; el material pegado en el prompt (criterios, retroalimentación, rúbrica) va tal cual.
 
-### 1. Limpieza de las series
+### 1. Limpieza de todas las cuencas y banderas de descarte
 
-**Prompt:** "Limpia las series de las 346 cuencas con reglas y fuentes, y justifícalas con lo visto en clase y las actividades."
+> Espera la limpieza de todas las cuencas y necesito que partamos del dataset inicial. Es la escorrentía: eliminar esas cuencas, corregir en todo el dataset la ETP y las filas NA en el calendario que no había. Ya tengo criterio de las banderas:
+>
+> - f_q_gt_p: el caudal es mayor que la precipitación (q greater than p). Esta sí la comprobé: coincide exactamente con runoff_ratio > 1.
+> - f_regime_mismatch: el régimen del caudal (cuándo sube y cuándo baja en el año) no coincide con el de la lluvia.
+> - f_flatline: el caudal se queda en una línea plana, con el mismo valor muchos días seguidos.
+> - f_nested_inconsistent: la cuenca está dentro de otra y los caudales no cuadran; por ejemplo, la de abajo lleva menos agua que la de arriba.
+> - f_delineation: el contorno de la cuenca, o sea su área, está mal trazado.
+> - f_twin_mismatch: hay dos estaciones casi en el mismo punto y sus datos no coinciden.
+>
+> Pero espera, vamos por pasos. Se cortó; responde con calma y contundencia.
 
-**Fragmento generado** (marca de días congelados y de picos aislados):
+Fragmento generado (`codigo/aplicar_banderas.py`):
 
 ```python
-racha = ((q != q.shift()) | q.isna()).cumsum()
-largo = q.groupby(racha).transform("size")
-frozen = q.notna() & (largo >= FROZEN_MIN)
-vecino_max = np.fmax(q.shift(), q.shift(-1))
-spike = q.notna() & q.shift().notna() & q.shift(-1).notna() & (vecino_max > 0) & (q > SPIKE_RATIO * vecino_max) & ~frozen
+d["f_q_gt_p"] = d.runoff_ratio > 1
+d["f_flatline"] = d.pct_rachas7 >= FLAT_PCT
 ```
 
-### 2. Validación
+### 2. Corrección de la primera entrega y KPIs de negocio
 
-**Prompt:** "La validación tiene que quedar tal cual el documento v2, con las correcciones que me dieron."
+> Corrijamos lo que dices:
+>
+> - Conectar el proyecto con una organización real. Hoy XM aparece solo como referencia. Busquen un contacto en XM, una generadora o el IDEAM que valide el problema y el uso de las estimaciones, o definan la organización con la que de verdad trabajan.
+> - Definir KPIs de negocio. NSE y KGE miden el modelo, no el impacto. Propongan indicadores como el error en el aporte de agua a un embalse o las crecientes detectadas a tiempo.
+> - Profundizar las conclusiones. Expliquen qué significa cada hallazgo para quien usaría el producto y propongan una acción concreta para cada uno: vacíos largos, región Orinoco y corrección de la lluvia satelital.
+> - Complementar el análisis exploratorio con una gráfica de cómo se distribuyen en el tiempo los datos faltantes, y expliquen cómo la poca información del Orinoco afecta la validación.
+>
+> Esto me lo corrigen, pero ya hicimos una parte en el documento v2. Revisa lo que tenemos, tanto de la entrega 1 como de la 2, y arregla el análisis principal de la entrega 1. Creemos otro notebook del 20 % inicial. Ahí limpiamos unas cosas con escorrentía y quitamos unos años; dime qué hicimos y explícalo dentro del 20 % de la segunda entrega.
 
-**Fragmento generado** (validación espacial: las cuencas conectadas no se separan entre entrenamiento y prueba):
+Fragmento generado (`codigo/modelado.py`, KPI 1: error de volumen mensual):
 
 ```python
-def folds_espaciales(grupo, region, k=N_FOLDS, semilla=SEMILLA):
-    sgkf = StratifiedGroupKFold(n_splits=k, shuffle=True, random_state=semilla)
-    fold = pd.Series(-1, index=grupo.index, name="fold")
-    for i, (_, ev) in enumerate(sgkf.split(np.zeros(len(grupo)), region.loc[grupo.index], grupo)):
-        fold.iloc[ev] = i
-    return fold
+d = pred.assign(mes=pred.Fecha.dt.to_period("M"))
+t = d.groupby(["gauge_id", "mes"]).agg(obs=("q", "sum"), est=(col, "sum"), n=("q", "size"))
+t = t[(t.n >= min_dias) & (t.obs > 0)].assign(err=lambda x: (x.est - x.obs).abs())
+g = t.groupby("gauge_id")
+return (g.err.sum() / g.obs.sum()).rename("EVM")
 ```
 
-### 3. Modelo v3
+### 3. Preparación de los datos
 
-**Prompt:** "Haz la v3 con preentrenamiento y ajuste fino por región, y usa la GPU."
+> [Texto de la rúbrica] Describir el proceso y mostrar evidencia de los datos preparados previos al entrenamiento de los modelos y/o a la construcción del dashboard. No olvide detallar los diferentes procesos de transformación implementados como creación de nuevas características, codificación de variables categóricas, normalización, imputación de datos faltantes, estandarización, entre otros. Se recomienda realizar un diagrama de bloques funcional con los diferentes procesos implementados.
+>
+> Esto es lo que pide, pero estás dejando muchas cosas fuera y superficiales. Guíate del notebook de limpieza, que está muy bien, y usa las métricas y gráficas de las actividades.
 
-**Fragmento generado** (pérdida NSE* del LSTM: cada cuenca pesa 1/(desviación + 0,1)²):
+Fragmento generado (`codigo/preparar_datos.py`, características de la serie):
 
 ```python
-def pesos_cuenca(datos, idx):
-    y, b = datos.y[torch.as_tensor(idx, device=DEV)], datos.b_t[torch.as_tensor(idx, device=DEV)]
-    sd = pd.Series(y.cpu().numpy()).groupby(b.cpu().numpy()).std().fillna(0)
-    w = pd.Series(b.cpu().numpy()).map((sd + 0.1) ** -2).to_numpy("float32")
-    return torch.tensor(w / w.mean(), device=DEV)
+out["q"] = s.Caudal * 86.4 / area                      # mm/día; NaN en los días no ok
+out["P"] = s.Precipitacion
+for w in VENTANAS_P:                                    # exige la ventana completa: sin NaN dentro
+    out[f"P{w}"] = s.Precipitacion.rolling(w, min_periods=w).sum()
+out["ETP30"] = s.ETP_.rolling(30, min_periods=30).mean()
 ```
 
-### 4. Aplicación
+### 4. Versiones v1, v2 y v3 de los modelos
 
-**Prompt:** "Crea la aplicación: debe mostrar el mapa de las cuencas, el caudal estimado y el observado también como si la cuenca no tuviera estación, el volumen mensual y las alertas de creciente, con NSE y KGE por separado del error, y permitir comparar los modelos v1, v2 y v3."
+> Vamos a hacer v1, v2 y v3: v1 con los datos normales, y v2 con algún ajuste del modelo o de las variables para tratar de mejorar el modelo y que nos cumpla la métrica; esas v1 y v2, y además una posible v3, para que usemos algún modelo preentrenado y hacer ajuste fino para mejorar y tener varias respuestas. Ten presente por ahora crear el notebook.
 
-**Fragmento generado** (API: alerta de creciente sobre el percentil 95 de la cuenca):
+Fragmento generado (`codigo/modelado_v2.py`, variantes probadas sobre el gradient boosting):
 
 ```python
-s = s.assign(creciente=s.q_obs > u, alerta=s.q_est > k * u)
-vp, fp, fn = int((s.creciente & s.alerta).sum()), int((~s.creciente & s.alerta).sum()), int((s.creciente & ~s.alerta).sum())
-res = {"umbral_p95": u, "k": k, "verdaderos_positivos": vp, "falsas_alarmas": fp, "no_detectadas": fn,
-       "recall": vp / (vp + fn) if vp + fn else None, "precision": vp / (vp + fp) if vp + fp else None}
+"objetivo raíz de q": {"t": "raíz de q", "extra": False, "quitar": []},
+"objetivo log(1+q)": {"t": "log(1+q)", "extra": False, "quitar": []},
+"+ lluvia reciente": {"t": "q", "extra": True, "quitar": []},
+"sin ETP ni ETP30": {"t": "q", "extra": False, "quitar": ["ETP", "ETP30"]},
+"pesos 1/varianza por cuenca": {"t": "q", "extra": False, "quitar": [], "peso": 2},
+"un modelo por región": {"t": "q", "extra": False, "quitar": [], "region": True},
 ```
 
 ## Flujo de trabajo
