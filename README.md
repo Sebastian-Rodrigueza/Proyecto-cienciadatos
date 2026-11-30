@@ -67,6 +67,7 @@ Las conclusiones del proyecto están en [conclusiones.md](conclusiones.md) y el 
 | `documentos/` | Reporte ejecutivo de la entrega final; `documentos/sustentacion/`: diapositivas |
 | `bitacora_stakeholders.md` | Ítem 12: interacciones con el stakeholder y su efecto en el enfoque analítico |
 | `conclusiones.md` | Ítem 13: conclusiones |
+| `video/` | Enlace del video de la entrega final en YouTube |
 | `explicacion_limpieza_y_preparacion.txt` | Resumen de la limpieza y la preparación para el equipo |
 | `salidas/` | Resultados generados: series limpias, particiones y modelos (no se versionan) |
 | `environment.yml` | Definición del entorno de software |
