@@ -11,7 +11,7 @@ Claude Code (Anthropic), usado como asistente desde la terminal y VS Code. Escri
 | Primera entrega (exploración y reporte) | Notebook de exploración, diccionario de datos, propuesta de las pruebas estadísticas (t de Welch, chi-cuadrado, Spearman, PCA) y redacción del reporte. | El equipo ejecutó el código, contrastó los hallazgos con los archivos originales y las cifras de contexto con sus fuentes, y aprobó el texto. |
 | Modelos v1, v2 y v3 (`codigo/`, `notebooks/modelado*.ipynb`) | Código del LSTM (Keras en CPU y PyTorch en GPU), de las ocho variantes de la v2, del preentrenamiento con ajuste fino por región de la v3, de la evaluación (P1 a P3, KPIs, gráficas) y ejecución de los entrenamientos. | El equipo definió el protocolo de validación y las metas, y las cifras de los documentos se contrastaron con las salidas de los notebooks. |
 | Producto de datos (`app/`) | API REST (FastAPI), aplicación web (Streamlit con una página HTML), Dockerfile, pruebas de la API y el script que arma los datos de la aplicación. | El equipo revisó la aplicación; las pruebas de la API pasan y la ejecución local funciona. Las imágenes de Docker no se han construido ni probado. |
-| Reporte ejecutivo, diapositivas y guion (`documentos/`) | Redacción del reporte, de las gráficas de diagnóstico, de las diapositivas técnicas y del guion de 10 minutos por orador, con cifras tomadas de las salidas de los modelos. | El equipo revisa y aprueba los textos antes de entregar. |
+| Reporte ejecutivo y diapositivas (`documentos/`) | Redacción del reporte (con su estado del arte y referencias), de las gráficas de diagnóstico y de las diapositivas técnicas, con cifras tomadas de las salidas de los modelos. | El equipo revisa y aprueba los textos antes de entregar. |
 | Bitácora y conclusiones | Estructura de la bitácora a partir de las notas del equipo y revisión de las conclusiones contra las salidas de los modelos y los objetivos, con corrección de cifras inconsistentes. | El equipo aportó las sesiones con el stakeholder y las conclusiones; la fecha de la tercera sesión sigue por confirmar. |
 
 ## Prompts más relevantes
@@ -237,7 +237,7 @@ def ajustar(m, tr, cols, variante):
 ### 1. División de responsabilidades
 
 - **El equipo decidió:** el problema y la organización de referencia, los objetivos, las preguntas P1, P2 y P3 con sus metas (NSE y KGE ≥ 0,70 con estación, NSE ≥ 0,50 sin estación, mejora ≥ 0,10 con intervalo de confianza que excluya cero), los KPIs de negocio, las banderas de descarte, el protocolo de validación y la elección del modelo final.
-- **La IA propuso y escribió:** código de preparación, validación y modelado, la aplicación, y los textos del reporte, la bitácora, las conclusiones, las diapositivas y el guion. No eligió el modelo final ni las metas.
+- **La IA propuso y escribió:** código de preparación, validación y modelado, la aplicación, y los textos del reporte, la bitácora, las conclusiones y las diapositivas. No eligió el modelo final ni las metas.
 - **Cómo se trabajó:** Claude Code se usó como agente en el equipo: leyó el repositorio y los documentos de la entrega, escribió y ejecutó scripts y notebooks, lanzó entrenamientos largos en segundo plano y devolvió las salidas para que el equipo las revisara antes de seguir.
 
 ### 2. Etapas técnicas con apoyo de IA
@@ -248,7 +248,7 @@ def ajustar(m, tr, cols, variante):
 4. **Modelado.** v1 con Ridge, Random Forest, gradient boosting y un LSTM en Keras (32 configuraciones de hiperparámetros); v2 con ocho variantes sobre el gradient boosting; v3 con un LSTM en PyTorch sobre GPU, preentrenado con todas las cuencas y ajustado por región. Las tres versiones usan los mismos folds y el mismo protocolo, y los entrenamientos largos corrieron en segundo plano con registro en vivo.
 5. **Evaluación.** NSE, KGE, RMSE y MAE por cuenca resumidos con la mediana, KPI 1 (error de volumen mensual), KPI 2 (recall y precisión sobre el percentil 95), y las gráficas vistas en el curso: matrices de confusión, residuos, gráfico Q-Q y pruebas entre modelos.
 6. **Producto.** API REST en FastAPI, aplicación en Streamlit con una página HTML, contenedores Docker y seis pruebas automáticas de la API.
-7. **Documentos.** Reporte ejecutivo, bitácora, conclusiones, diapositivas y guion, con las cifras tomadas de las salidas de los modelos.
+7. **Documentos.** Reporte ejecutivo, bitácora, conclusiones y diapositivas, con las cifras tomadas de las salidas de los modelos.
 
 ### 3. Verificación
 
